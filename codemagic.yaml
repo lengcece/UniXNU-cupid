@@ -234,6 +234,17 @@ workflows:
               (out / name).write_text(json.dumps(entries))
               print(f'{name}: {len(entries)} headers seeded')
           PY
+          # Belt and braces: also drop the listings inside the tree. A later kernel pass
+          # can run with a different HOME or a stripped environment; prepare-xnu-source.py
+          # looks in UNIXNU_HEADER_LISTINGS, then ~/xnu-headers/listings, then the tree.
+          tree=$(python3 -c 'import json,os;print(json.load(open(os.environ["CM_BUILD_DIR"]+"/artifacts/status.json"))["output"]+"/tree")' 2>/dev/null || true)
+          if [ -n "${tree:-}" ] && [ -d "${tree:-/nonexistent}" ]; then
+            mkdir -p "$tree/.cache/sources"
+            cp "$HOME/xnu-headers/listings/"*.json "$tree/.cache/sources/"
+            echo "seeded the listings in $HOME/xnu-headers/listings and $tree/.cache/sources"
+          else
+            echo "seeded the listings in $HOME/xnu-headers/listings (tree path not resolved)"
+          fi
 
       - name: Prepare the Data seed
         script: |
