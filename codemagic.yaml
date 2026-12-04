@@ -124,6 +124,7 @@ workflows:
             echo "export DEVELOPER_DIR=$xc/Contents/Developer"
             echo "export UNIXNU_DEVICE=$CM_BUILD_DIR"
             echo "export UNIXNU_UEFI=$HOME/uefi-sheng"
+            echo 'export UNIXNU_HEADER_LISTINGS=$HOME/xnu-headers/listings'
           } > "$HOME/env.sh"
           . "$HOME/env.sh"
           xcodebuild -version
@@ -188,13 +189,12 @@ workflows:
       - name: Seed the Apple header listings
         script: |
           set -euo pipefail
-          # "unixnu build kernel" assembles the tree; derive its path from the
-          # resolved configuration instead of hardcoding it. assemble() only
-          # mkdir(exist_ok) on .cache, so the listings written here survive into the
-          # kernel step, where prepare-xnu-source.py finds them and skips the API.
-          tree=$(python3 -c 'import json,os;print(json.load(open(os.environ["CM_BUILD_DIR"]+"/artifacts/status.json"))["output"]+"/tree")')
-          echo "build tree: $tree"
-          mkdir -p "$tree/.cache/sources" "$HOME/xnu-headers"
+          # prepare-xnu-source.py runs inside every kernel pass and the tree is
+          # reassembled for each one, which wiped a listing seeded into the tree's
+          # .cache/sources and sent the script to api.github.com (HTTP 403 on
+          # shared runners). patches/unixnu/0009 makes it read UNIXNU_HEADER_LISTINGS
+          # instead, so the listings live outside the tree and survive.
+          mkdir -p "$HOME/xnu-headers/listings"
           cd "$HOME/xnu-headers"
           for spec in "driverkit:xnu-10063.121.3:iokit/DriverKit" "trustcache:xnu-8796.101.5:EXTERNAL_HEADERS/TrustCache"; do
             name=${spec%%:*}; rest=${spec#*:}; tag=${rest%%:*}; path=${rest#*:}
@@ -205,7 +205,7 @@ workflows:
               git -C "$name" sparse-checkout set "$path"
             fi
           done
-          python3 - "$HOME/xnu-headers" "$tree/.cache/sources" <<'PY'
+          python3 - "$HOME/xnu-headers" "$HOME/xnu-headers/listings" <<'PY'
           import hashlib, json, sys
           from pathlib import Path
           root, out = Path(sys.argv[1]), Path(sys.argv[2])
