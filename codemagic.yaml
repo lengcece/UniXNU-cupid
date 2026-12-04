@@ -104,11 +104,19 @@ workflows:
           set -euo pipefail
           echo "installed Xcode:"
           ls -d /Applications/Xcode*.app | sed 's/^/  /'
-          xc=/Applications/Xcode-26.6.app
-          if [ ! -d "$xc" ]; then
-            echo "Xcode 26.6 is not installed on this machine" >&2
-            exit 1
-          fi
+          # The image is not stable: run #43 had Xcode-26.6.app, run #44 only
+          # Xcode-27.2.app. Use the newest installed version instead of pinning a
+          # name that may be gone, and report the SDK so a downgrade is visible.
+          xc=$(APPS="$(ls -d /Applications/Xcode*.app 2>/dev/null || true)" python3 -c '
+          import os, re
+          apps = [p for p in os.environ["APPS"].splitlines() if p.strip()]
+          def key(p):
+              m = re.search(r"Xcode[-_.](\d+)(?:\.(\d+))?(?:\.(\d+))?", p)
+              return tuple(int(g) if g else 0 for g in m.groups()) if m else (0, 0, 0)
+          print(sorted(apps, key=key)[-1] if apps else "")
+          ')
+          [ -n "$xc" ] && [ -d "$xc" ] || { echo "no Xcode installation found" >&2; exit 1; }
+          echo "selected: $xc"
           sudo xcode-select -s "$xc" 2>/dev/null || true
           # Each Codemagic script runs in a fresh shell, so persist the choice in
           # a small file that the later steps source.
