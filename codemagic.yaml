@@ -190,12 +190,18 @@ workflows:
         script: |
           set -euo pipefail
           . "$HOME/env.sh"
-          # Tags come from the resolved profile, not from this file: ipados-27.0.1-24A446
-          # asks for xnu-12377.121.6, and the kernel step exports the same two names, so a
-          # hardcoded tag here silently produced a listing the kernel never looked for.
-          tags=$(python3 - "$UNIXNU_DEVICE/artifacts/status.json" <<'PY'
-          import json, re, sys
+          # The kernel touches the listing from two places with different tags: the driver's
+          # own prepare call runs with no UNIXNU_DRIVERKIT_TAG (default xnu-10063.121.3), and
+          # the baseline script re-runs it with the tag from the resolved profile
+          # (ipados-27.0.1-24A446 asks for xnu-12377.121.6). Seed both, or one of the two
+          # calls goes looking for a file nobody wrote.
+          python3 - "$UNIXNU_DEVICE/artifacts/status.json" "$HOME/xnu-headers" <<'PY'
+          import hashlib, json, re, subprocess, sys
+          from pathlib import Path
           status = json.load(open(sys.argv[1]))
+          root = Path(sys.argv[2])
+          listings = root / 'listings'
+          listings.mkdir(parents=True, exist_ok=True)
           found = {}
           for path in status.get('configuration_sources', []):
               try:
@@ -206,63 +212,56 @@ workflows:
                   match = re.search(r'"?\b' + key + r'\b"?\s*=\s*"([^"]+)"', text)
                   if match:
                       found.setdefault(key, match.group(1))
-          print(found.get('driverkit_tag', 'xnu-10063.121.3'),
-                found.get('trustcache_tag', 'xnu-8796.101.5'))
-          PY
-          )
-          DK_TAG=${tags%% *}
-          TC_TAG=${tags##* }
-          echo "driverkit tag: $DK_TAG / trustcache tag: $TC_TAG"
-          mkdir -p "$HOME/xnu-headers/listings"
-          cd "$HOME/xnu-headers"
-          for spec in "driverkit:$DK_TAG:iokit/DriverKit" "trustcache:$TC_TAG:EXTERNAL_HEADERS/TrustCache"; do
-            name=${spec%%:*}; rest=${spec#*:}; tag=${rest%%:*}; path=${rest#*:}
-            if [ ! -d "$name/.git" ]; then
-              rm -rf "$name"
-              git clone -q --depth 1 --branch "$tag" --filter=blob:none --sparse \
-                https://github.com/apple-oss-distributions/xnu.git "$name"
-              git -C "$name" sparse-checkout set "$path"
-            fi
-          done
-          python3 - "$HOME/xnu-headers" "$HOME/xnu-headers/listings" "$DK_TAG" "$TC_TAG" <<'PY'
-          import hashlib, json, sys
-          from pathlib import Path
-          root, out = Path(sys.argv[1]), Path(sys.argv[2])
-          dk = root / 'driverkit' / 'iokit' / 'DriverKit'
-          tc = root / 'trustcache' / 'EXTERNAL_HEADERS' / 'TrustCache'
-          short = lambda tag: tag.removeprefix('xnu-')
-          plan = [
-              (f'xnu-driverkit-{short(sys.argv[3])}.json', dk, 17),
-              (f'xnu-driverkit-crypto-{short(sys.argv[3])}.json', dk / 'crypto', 1),
-              (f'xnu-trustcache-{short(sys.argv[4])}.json', tc, 1),
-          ]
-          for name, source, minimum in plan:
-              files = sorted(source.glob('*.h'))
+          dk_tags = {found.get('driverkit_tag', 'xnu-10063.121.3'), 'xnu-10063.121.3'}
+          tc_tags = {found.get('trustcache_tag', 'xnu-8796.101.5'), 'xnu-8796.101.5'}
+          print('driverkit tags:', sorted(dk_tags), 'trustcache tags:', sorted(tc_tags))
+
+          def checkout(tag, path):
+              dest = root / ('src-' + tag)
+              if not (dest / '.git').is_dir():
+                  subprocess.run(['git', 'clone', '-q', '--depth', '1', '--branch', tag,
+                                  '--filter=blob:none', '--sparse',
+                                  'https://github.com/apple-oss-distributions/xnu.git', str(dest)],
+                                 check=True)
+                  subprocess.run(['git', '-C', str(dest), 'sparse-checkout', 'set', path], check=True)
+              return dest / path
+
+          def seed(name, source, minimum):
+              files = sorted(Path(source).glob('*.h'))
               if len(files) < minimum:
                   raise SystemExit(f'{name}: {len(files)} headers under {source}, expected at least {minimum}')
-              if any(f.stat().st_size == 0 for f in files):
-                  raise SystemExit(f'{name}: an empty header')
               entries = []
-              for p in files:
-                  data = p.read_bytes()
-                  entries.append({"type": "file", "name": p.name, "size": len(data),
-                                  "sha": hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest(),
-                                  "download_url": p.resolve().as_uri()})
-              (out / name).write_text(json.dumps(entries))
+              for header in files:
+                  data = header.read_bytes()
+                  if not data:
+                      raise SystemExit(f'{name}: {header.name} is empty')
+                  entries.append({'type': 'file', 'name': header.name, 'size': len(data),
+                                  'sha': hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest(),
+                                  'download_url': header.resolve().as_uri()})
+              (listings / name).write_text(json.dumps(entries))
               print(f'{name}: {len(entries)} headers seeded')
+
+          for tag in sorted(dk_tags):
+              short = tag.removeprefix('xnu-')
+              driverkit = Path(checkout(tag, 'iokit/DriverKit'))
+              seed(f'xnu-driverkit-{short}.json', driverkit, 17)
+              if (driverkit / 'crypto').is_dir():
+                  seed(f'xnu-driverkit-crypto-{short}.json', driverkit / 'crypto', 1)
+          for tag in sorted(tc_tags):
+              short = tag.removeprefix('xnu-')
+              seed(f'xnu-trustcache-{short}.json', Path(checkout(tag, 'EXTERNAL_HEADERS/TrustCache')), 1)
           PY
-          # Belt and braces: also drop the listings inside the tree, in case a later pass
-          # runs with a stripped environment. prepare-xnu-source.py looks in
-          # UNIXNU_HEADER_LISTINGS, then ~/xnu-headers/listings, then the tree.
-          if [ -d "${UNIXNU_DEVICE:-}" ] && [ -d "$UNIXNU_DEVICE/out" ]; then
+          echo "listings in $HOME/xnu-headers/listings:"; ls -l "$HOME/xnu-headers/listings"
+          # Belt and braces: also drop them inside the tree, which survives tree reassembly.
+          if [ -d "$UNIXNU_DEVICE/out" ]; then
             for tree in "$UNIXNU_DEVICE"/out/*/*/*/tree; do
               [ -d "$tree" ] || continue
               mkdir -p "$tree/.cache/sources"
               cp "$HOME/xnu-headers/listings/"*.json "$tree/.cache/sources/"
+              echo "copied the listings into $tree/.cache/sources"
             done
-            echo "seeded $HOME/xnu-headers/listings and every tree under $UNIXNU_DEVICE/out"
           else
-            echo "seeded $HOME/xnu-headers/listings"
+            echo "no build tree yet; the kernel step reads $HOME/xnu-headers/listings"
           fi
 
       - name: Prepare the Data seed
