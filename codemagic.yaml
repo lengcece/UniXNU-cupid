@@ -203,7 +203,7 @@ workflows:
               except OSError:
                   continue
               for key in ('driverkit_tag', 'trustcache_tag'):
-                  match = re.search(key + r'\s*=\s*"([^"]+)"', text)
+                  match = re.search(r'"?\b' + key + r'\b"?\s*=\s*"([^"]+)"', text)
                   if match:
                       found.setdefault(key, match.group(1))
           print(found.get('driverkit_tag', 'xnu-10063.121.3'),
