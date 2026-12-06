@@ -84,7 +84,10 @@ workflows:
           # queries but predates the software key wrapping (selectors 10/11/23/40/160) that
           # sheng-aks=1 needs. 58e5461 is the wrapping source, the same tree the reference
           # wrap checkout used; without it the keybag is built from the wrong revision.
-          git -C drivers/AppleKeyStoreState fetch --no-tags origin main
+          # The submodule is a --depth 1 clone, so the target tree is not present yet:
+          # deepen first, otherwise checkout dies with "unable to read tree".
+          git -C drivers/AppleKeyStoreState fetch --no-tags --unshallow origin 2>/dev/null || true
+          git -C drivers/AppleKeyStoreState fetch --no-tags --depth 200 origin main
           git -C drivers/AppleKeyStoreState checkout --detach 58e5461ed3b751e4c91426b72d8686419abe9550
           echo "AppleKeyStoreState: $(git -C drivers/AppleKeyStoreState rev-parse --short HEAD)"
 
