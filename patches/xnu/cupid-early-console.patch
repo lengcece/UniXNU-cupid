@@ -1,0 +1,117 @@
+--- a/osfmk/console/serial_console.c
++++ b/osfmk/console/serial_console.c
+@@ -38,6 +38,7 @@
+ #include <machine/machine_cpu.h>
+ #include <libkern/OSAtomic.h>
+ #include <vm/vm_kern_xnu.h>
++#include <arm64/cupid_console_ring.h>
+ #include <vm/vm_map.h>
+ #include <console/video_console.h>
+ #include <console/serial_protos.h>
+@@ -237,6 +238,53 @@
+ 	return idx;
+ }
+ 
++/* ---- Cupid early console ring (see arm64/cupid_console_ring.h) ---- */
++static char cupid_ring_buf[CUPID_RING_BYTES];
++static volatile uint64_t cupid_ring_write;
++volatile uint32_t cupid_ring_panic;
++
++void
++cupid_console_ring_putc(char c)
++{
++	uint64_t idx = __atomic_fetch_add(&cupid_ring_write, 1, __ATOMIC_RELAXED);
++
++	cupid_ring_buf[idx % CUPID_RING_BYTES] = c;
++}
++
++unsigned
++cupid_console_ring_used(void)
++{
++	uint64_t end = __atomic_load_n(&cupid_ring_write, __ATOMIC_ACQUIRE);
++
++	return end > CUPID_RING_BYTES ? (unsigned)CUPID_RING_BYTES : (unsigned)end;
++}
++
++unsigned
++cupid_console_ring_copy(char *dst, unsigned max)
++{
++	uint64_t end = __atomic_load_n(&cupid_ring_write, __ATOMIC_ACQUIRE);
++	uint64_t start = end > CUPID_RING_BYTES ? end - CUPID_RING_BYTES : 0;
++	unsigned n = (unsigned)(end - start);
++
++	if (dst == NULL) {
++		return 0;
++	}
++	if (n > max) {
++		start += n - max;
++		n = max;
++	}
++	for (unsigned i = 0; i < n; i++) {
++		dst[i] = cupid_ring_buf[(start + i) % CUPID_RING_BYTES];
++	}
++	return n;
++}
++
++void
++cupid_console_ring_note_panic(void)
++{
++	cupid_ring_panic = 1;
++}
++
+ /**
+  * Helper function for outputting a character to the underlying console
+  * (either video or serial) with the possibility of sleeping waiting for
+@@ -256,6 +304,8 @@
+ 
+ 	poll = poll || in_debugger;
+ 
++	cupid_console_ring_putc(c);
++
+ 	if (c == '\n') {
+ 		_cnputc('\r', poll);
+ 	}
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -60,6 +60,7 @@
+ #include <kdp/kdp_core.h>
+ #include <kdp/kdp_internal.h>
+ #include <kdp/kdp_callout.h>
++#include <arm64/cupid_console_ring.h>
+ #include <kern/cpu_number.h>
+ #include <kern/kalloc.h>
+ #include <kern/percpu.h>
+@@ -1251,6 +1252,7 @@
+ panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsigned int reason, void *ctx,
+     uint64_t panic_options_mask, void *panic_data_ptr, unsigned long panic_caller, const char *panic_initiator)
+ {
++	cupid_console_ring_note_panic();
+ #pragma clang diagnostic pop
+ 
+ #if defined(__x86_64__) && (DEVELOPMENT || DEBUG)
+--- /dev/null
++++ b/osfmk/arm64/cupid_console_ring.h
+@@ -0,0 +1,23 @@
++/* SPDX-License-Identifier: BSD-2-Clause-Patent */
++/* Cupid early console ring.
++ *
++ * serial_console.c appends every character that reaches the kernel console
++ * here, so the mirror covers output from the first printf (Darwin version,
++ * boot args, PE state) rather than only what the BSD msgbuf keeps after
++ * bsd_init. BootLog.c copies the whole ring into the UFS log window on each
++ * tick, so a boot that dies before BSD init still leaves text on the medium.
++ * The ring is plain kernel static storage: no allocation, no lock, no IOKit. */
++#ifndef _OSFMK_ARM64_CUPID_CONSOLE_RING_H_
++#define _OSFMK_ARM64_CUPID_CONSOLE_RING_H_
++
++#define CUPID_RING_BYTES  (96u * 1024u)
++#define CUPID_RING_BLOCKS (CUPID_RING_BYTES / 4096u)
++
++#ifdef KERNEL
++void cupid_console_ring_putc(char c);
++unsigned cupid_console_ring_copy(char *dst, unsigned max);
++unsigned cupid_console_ring_used(void);
++void cupid_console_ring_note_panic(void);
++#endif
++
++#endif /* _OSFMK_ARM64_CUPID_CONSOLE_RING_H_ */

@@ -14,3 +14,5 @@ ufs-read.patch
 diag-sysctl-oid.patch
 diag-gate-caller.patch
 
+cupid-early-console.patch
+cupid-st-fts.patch
