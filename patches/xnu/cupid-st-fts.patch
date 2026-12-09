@@ -23,7 +23,7 @@
  
 --- /dev/null
 +++ b/bsd/dev/cupid_fts.c
-@@ -0,0 +1,1126 @@
+@@ -0,0 +1,1130 @@
 +/* ST FingerTip (ST FTS "l3", fw st_fts_l3.ftb) SPI touch of the Xiaomi 12 (cupid, SM8450).
 + * Board plumbing from zizhan's pong_fts.c (UniXNU-zizhan, BSD-2-Clause-Patent, itself derived from
 + * Pong's goodix driver / HackiOS redwood_goodix.c, APSL 2.0). cupid wires the panel to the same
@@ -38,6 +38,10 @@
 +#include <mach/mach_types.h>
 +#include <pexpert/pexpert.h>
 +#include <sys/cupid_input.h>
++/* zizhan's pong_fts.c names the same protocol constants differently. */
++#define PONG_TOUCH_DOWN CUPID_TOUCH_DOWN
++#define PONG_TOUCH_MOVE CUPID_TOUCH_MOVE
++#define PONG_TOUCH_UP   CUPID_TOUCH_UP
 +#include <kern/sched_prim.h>
 +#include <pexpert/device_tree.h>
 +#include <sys/systm.h>
