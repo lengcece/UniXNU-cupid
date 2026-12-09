@@ -102,8 +102,14 @@ jobs:
         run: |
           # 58e5461 is the software key-wrapping source (selectors 10/11/23/40/160).
           # Without it every keybag this build makes is a stub and launchd traps 0x105.
-          git -C drivers/AppleKeyStoreState fetch --no-tags origin main
-          git -C drivers/AppleKeyStoreState checkout --detach 58e5461ed3b751e4c91426b72d8686419abe9550
+          # The submodule arrives as a depth-1 clone, so 58e5461 sits past the shallow
+          # boundary and "git checkout" fails with "unable to read tree"; unshallow first.
+          cd drivers/AppleKeyStoreState
+          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+            git fetch --unshallow --no-tags origin
+          fi
+          git -c advice.detachedHead=false checkout --detach 58e5461ed3b751e4c91426b72d8686419abe9550
+          echo "AppleKeyStoreState at $(git rev-parse --short HEAD)"
 
       - name: Check out the firmware repository
         uses: actions/checkout@v4
