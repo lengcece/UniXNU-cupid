@@ -156,13 +156,30 @@ jobs:
             /opt/homebrew/opt/llvm/bin/llvm-objcopy --version
             # The package step links EDK II's BaseTools with lld-link, llvm-lib and llvm-rc, and the payload step
             # uses ld.lld. UniXNU looks for them in /usr/local/opt/llvm and /usr/local/opt/lld on this prefix,
-            # and on PATH; they all ship with llvm@20. clang stays Xcode's: its directory is not put on PATH.
-            sudo ln -sfn "$(brew --prefix llvm@20)" /usr/local/opt/llvm
-            sudo ln -sfn "$(brew --prefix llvm@20)" /usr/local/opt/lld
+            # and on PATH. They normally ship inside the llvm keg; when a keg lays them out elsewhere
+            # (the Intel llvm@20 bottle does not put lld-link on this path) fall back to the lld formula
+            # instead of leaving a dangling symlink and dying with "lld-link: command not found".
+            llvm_prefix="$(brew --prefix llvm@20 2>/dev/null || brew --prefix llvm)"
+            lld_prefix="$(brew --prefix lld 2>/dev/null || true)"
+            sudo ln -sfn "$llvm_prefix" /usr/local/opt/llvm
+            sudo ln -sfn "${lld_prefix:-$llvm_prefix}" /usr/local/opt/lld
             for tool in lld-link ld.lld llvm-lib llvm-rc; do
-              sudo ln -sfn "$(brew --prefix llvm@20)/bin/$tool" "/usr/local/bin/$tool"
+              src=""
+              for dir in "$llvm_prefix/bin" "$lld_prefix/bin"; do
+                [ -n "$dir" ] && [ -x "$dir/$tool" ] && { src="$dir/$tool"; break; }
+              done
+              if [ -z "$src" ] && [ "$tool" = lld-link -o "$tool" = ld.lld ]; then
+                brew list --versions lld >/dev/null 2>&1 || brew install lld
+                lld_prefix="$(brew --prefix lld)"
+                [ -x "$lld_prefix/bin/$tool" ] && src="$lld_prefix/bin/$tool"
+              fi
+              if [ -n "$src" ]; then
+                sudo ln -sfn "$src" "/usr/local/bin/$tool"
+              else
+                echo "::warning::$tool is not in the llvm or lld keg; the package and payload steps may fail"
+              fi
             done
-            lld-link --version
+            command -v lld-link >/dev/null && lld-link --version || echo "lld-link still unavailable"
           else
             brew install llvm lld mtools dtc blacktop/tap/ipsw
           fi
@@ -272,6 +289,82 @@ jobs:
           test -d kits/XnuPrelink/fixtures
           install -m 0644 "${fixtures[@]}" kits/XnuPrelink/fixtures/
           python3 -c 'import glob,json; [print("reviewed functions:", len(d["functions"]), "kernelcache:", d["inputs"]["kernelcache_sha256"]) for p in glob.glob("kits/XnuPrelink/fixtures/fileset-cupid-*.json") for d in [json.load(open(p))]]'
+
+      - name: Seed the XNU header listings
+        run: |
+          set -euo pipefail
+          # prepare-xnu-source.py reads the DriverKit and TrustCache header listings from
+          # $HOME/xnu-headers/listings (falling back to the tree's .cache/sources). Only the
+          # Codemagic config ever wrote them, so every Actions run since 12-06 died at
+          # "xnu-driverkit-10063.121.3.json is missing; seed the header listings before the
+          # kernel step". Seed both tags the two call sites ask for, from the public sources.
+          python3 - "${RUNNER_TEMP}/status.json" "$HOME/xnu-headers" <<'PY'
+          import hashlib, json, re, subprocess, sys
+          from pathlib import Path
+          status_path, root = Path(sys.argv[1]), Path(sys.argv[2])
+          listings = root / 'listings'
+          listings.mkdir(parents=True, exist_ok=True)
+          found = {}
+          if status_path.exists():
+              status = json.loads(status_path.read_text())
+              for path in status.get('configuration_sources', []):
+                  try:
+                      text = open(path).read()
+                  except OSError:
+                      continue
+                  for key in ('driverkit_tag', 'trustcache_tag'):
+                      match = re.search(r'"?\b' + key + r'\b"?\s*=\s*"([^"]+)"', text)
+                      if match:
+                          found.setdefault(key, match.group(1))
+          dk_tags = {found.get('driverkit_tag', 'xnu-10063.121.3'), 'xnu-10063.121.3'}
+          tc_tags = {found.get('trustcache_tag', 'xnu-8796.101.5'), 'xnu-8796.101.5'}
+          print('driverkit tags:', sorted(dk_tags), 'trustcache tags:', sorted(tc_tags))
+
+          def checkout(tag, path):
+              dest = root / ('src-' + tag)
+              if not (dest / '.git').is_dir():
+                  subprocess.run(['git', 'clone', '-q', '--depth', '1', '--branch', tag,
+                                  '--filter=blob:none', '--sparse',
+                                  'https://github.com/apple-oss-distributions/xnu.git', str(dest)],
+                                 check=True)
+                  subprocess.run(['git', '-C', str(dest), 'sparse-checkout', 'set', path], check=True)
+              return dest / path
+
+          def seed(name, source, minimum):
+              files = sorted(Path(source).glob('*.h'))
+              if len(files) < minimum:
+                  raise SystemExit(f'{name}: {len(files)} headers under {source}, expected at least {minimum}')
+              entries = []
+              for header in files:
+                  data = header.read_bytes()
+                  if not data:
+                      raise SystemExit(f'{name}: {header.name} is empty')
+                  entries.append({'type': 'file', 'name': header.name, 'size': len(data),
+                                  'sha': hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest(),
+                                  'download_url': header.resolve().as_uri()})
+              (listings / name).write_text(json.dumps(entries))
+              print(f'{name}: {len(entries)} headers seeded')
+
+          for tag in sorted(dk_tags):
+              short = tag.removeprefix('xnu-')
+              driverkit = Path(checkout(tag, 'iokit/DriverKit'))
+              seed(f'xnu-driverkit-{short}.json', driverkit, 17)
+              if (driverkit / 'crypto').is_dir():
+                  seed(f'xnu-driverkit-crypto-{short}.json', driverkit / 'crypto', 1)
+          for tag in sorted(tc_tags):
+              short = tag.removeprefix('xnu-')
+              seed(f'xnu-trustcache-{short}.json', Path(checkout(tag, 'EXTERNAL_HEADERS/TrustCache')), 1)
+          PY
+          echo "listings in $HOME/xnu-headers/listings:"; ls -l "$HOME/xnu-headers/listings"
+          # Also drop them inside any tree already assembled, which is where the kernel step reads them next.
+          if [ -d "$UNIXNU_DEVICE/out" ]; then
+            for tree in "$UNIXNU_DEVICE"/out/*/*/*/tree; do
+              [ -d "$tree" ] || continue
+              mkdir -p "$tree/.cache/sources"
+              cp "$HOME/xnu-headers/listings/"*.json "$tree/.cache/sources/"
+              echo "copied the listings into $tree/.cache/sources"
+            done
+          fi
 
       - name: Build the cupid device tree
         id: dtb
