@@ -97,6 +97,14 @@ jobs:
         id: unixnu-rev
         run: echo "rev=$(git -C UniXNU rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+      - name: Pin the AppleKeyStore key-wrapping source
+        working-directory: UniXNU
+        run: |
+          # 58e5461 is the software key-wrapping source (selectors 10/11/23/40/160).
+          # Without it every keybag this build makes is a stub and launchd traps 0x105.
+          git -C drivers/AppleKeyStoreState fetch --no-tags origin main
+          git -C drivers/AppleKeyStoreState checkout --detach 58e5461ed3b751e4c91426b72d8686419abe9550
+
       - name: Check out the firmware repository
         uses: actions/checkout@v4
         with:
@@ -145,6 +153,14 @@ jobs:
             # Intel: Homebrew has no llvm bottle here and builds it from source (6 h, then the job
             # times out). Take ipsw from its release, skip llvm/lld, and keep Homebrew as shipped.
             brew install mtools dtc
+            # lld-link / ld.lld / llvm-lib / llvm-rc: try the lld bottle without its
+            # dependencies (a plain "brew install lld" drags in the unversioned llvm,
+            # which has no Intel bottle and builds from source for 6 h until the job
+            # times out; installing it after the opt symlinks below exist also fails
+            # with "llvm@20 is not a valid keg"). Best effort: if the bottle cannot
+            # run without its deps, the tool loop below warns and the arm64 leg is
+            # still expected to produce the boot image.
+            brew install --no-deps lld || echo "::warning::lld bottle not installed on this leg"
             mkdir -p "$RUNNER_TEMP/ipsw" "$RUNNER_TEMP/ipsw-x"
             gh release download -R blacktop/ipsw -p 'ipsw_*_macOS_x86_64.tar.gz' -D "$RUNNER_TEMP/ipsw"
             tar -xzf "$RUNNER_TEMP/ipsw"/ipsw_*.tar.gz -C "$RUNNER_TEMP/ipsw-x"
@@ -159,7 +175,11 @@ jobs:
             # and on PATH. They normally ship inside the llvm keg; when a keg lays them out elsewhere
             # (the Intel llvm@20 bottle does not put lld-link on this path) fall back to the lld formula
             # instead of leaving a dangling symlink and dying with "lld-link: command not found".
-            llvm_prefix="$(brew --prefix llvm@20 2>/dev/null || brew --prefix llvm)"
+            llvm_prefix=""
+            for cand in llvm@20 llvm; do
+              p="$(brew --prefix "$cand" 2>/dev/null || true)"
+              [ -n "$p" ] && [ -d "$p/bin" ] && { llvm_prefix="$p"; break; }
+            done
             lld_prefix="$(brew --prefix lld 2>/dev/null || true)"
             sudo ln -sfn "$llvm_prefix" /usr/local/opt/llvm
             sudo ln -sfn "${lld_prefix:-$llvm_prefix}" /usr/local/opt/lld
@@ -169,9 +189,7 @@ jobs:
                 [ -n "$dir" ] && [ -x "$dir/$tool" ] && { src="$dir/$tool"; break; }
               done
               if [ -z "$src" ] && [ "$tool" = lld-link -o "$tool" = ld.lld ]; then
-                brew list --versions lld >/dev/null 2>&1 || brew install lld
-                lld_prefix="$(brew --prefix lld)"
-                [ -x "$lld_prefix/bin/$tool" ] && src="$lld_prefix/bin/$tool"
+                [ -x "${lld_prefix:-/nonexistent}/bin/$tool" ] && src="$lld_prefix/bin/$tool"
               fi
               if [ -n "$src" ]; then
                 sudo ln -sfn "$src" "/usr/local/bin/$tool"
