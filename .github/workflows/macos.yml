@@ -156,17 +156,9 @@ jobs:
       - name: Install host tools
         run: |
           if [ "$(brew --prefix)" = /usr/local ]; then
-            # Intel: Homebrew has no llvm bottle here and builds it from source (6 h, then the job
-            # times out). Take ipsw from its release, skip llvm/lld, and keep Homebrew as shipped.
+            # Intel: Homebrew has no llvm or lld bottle on this prefix and builds both
+            # from source (6 h, then the job times out), so take prebuilt tools instead.
             brew install mtools dtc
-            # lld-link / ld.lld / llvm-lib / llvm-rc: try the lld bottle without its
-            # dependencies (a plain "brew install lld" drags in the unversioned llvm,
-            # which has no Intel bottle and builds from source for 6 h until the job
-            # times out; installing it after the opt symlinks below exist also fails
-            # with "llvm@20 is not a valid keg"). Best effort: if the bottle cannot
-            # run without its deps, the tool loop below warns and the arm64 leg is
-            # still expected to produce the boot image.
-            brew install --no-deps lld || echo "::warning::lld bottle not installed on this leg"
             mkdir -p "$RUNNER_TEMP/ipsw" "$RUNNER_TEMP/ipsw-x"
             gh release download -R blacktop/ipsw -p 'ipsw_*_macOS_x86_64.tar.gz' -D "$RUNNER_TEMP/ipsw"
             tar -xzf "$RUNNER_TEMP/ipsw"/ipsw_*.tar.gz -C "$RUNNER_TEMP/ipsw-x"
@@ -174,36 +166,31 @@ jobs:
             ipsw version
             # UniXNU's build scripts name the llvm tools by the arm64 prefix (llvm-objcopy).
             sudo mkdir -p /opt/homebrew/opt
-            sudo ln -s "$(brew --prefix llvm@20)" /opt/homebrew/opt/llvm
+            sudo ln -sfn "$(brew --prefix llvm@20)" /opt/homebrew/opt/llvm
             /opt/homebrew/opt/llvm/bin/llvm-objcopy --version
-            # The package step links EDK II's BaseTools with lld-link, llvm-lib and llvm-rc, and the payload step
-            # uses ld.lld. UniXNU looks for them in /usr/local/opt/llvm and /usr/local/opt/lld on this prefix,
-            # and on PATH. They normally ship inside the llvm keg; when a keg lays them out elsewhere
-            # (the Intel llvm@20 bottle does not put lld-link on this path) fall back to the lld formula
-            # instead of leaving a dangling symlink and dying with "lld-link: command not found".
-            llvm_prefix=""
-            for cand in llvm@20 llvm; do
-              p="$(brew --prefix "$cand" 2>/dev/null || true)"
-              [ -n "$p" ] && [ -d "$p/bin" ] && { llvm_prefix="$p"; break; }
-            done
-            lld_prefix="$(brew --prefix lld 2>/dev/null || true)"
-            sudo ln -sfn "$llvm_prefix" /usr/local/opt/llvm
-            sudo ln -sfn "${lld_prefix:-$llvm_prefix}" /usr/local/opt/lld
-            for tool in lld-link ld.lld llvm-lib llvm-rc; do
-              src=""
-              for dir in "$llvm_prefix/bin" "$lld_prefix/bin"; do
-                [ -n "$dir" ] && [ -x "$dir/$tool" ] && { src="$dir/$tool"; break; }
+            # The package step links EDK II's BaseTools with lld-link, llvm-lib and llvm-rc,
+            # and the payload step uses ld.lld. The Intel llvm@20 keg carries no lld
+            # binaries at all, and the lld formula has no Intel bottle, so take the
+            # official x86_64 macOS build (last published for 19.1.7) and expose the
+            # four tools on PATH and under /usr/local/opt/lld, where UniXNU looks.
+            if ! command -v lld-link >/dev/null; then
+              LLD_TGZ=LLVM-19.1.7-macOS-X64.tar.xz
+              mkdir -p "$RUNNER_TEMP/lld"
+              gh release download llvmorg-19.1.7 -R llvm/llvm-project -p "$LLD_TGZ" \
+                -D "$RUNNER_TEMP/lld" --clobber
+              tar -xJf "$RUNNER_TEMP/lld/$LLD_TGZ" -C "$RUNNER_TEMP/lld" --strip-components=1 \
+                "LLVM-19.1.7-macOS-X64/bin/lld-link" \
+                "LLVM-19.1.7-macOS-X64/bin/ld.lld" \
+                "LLVM-19.1.7-macOS-X64/bin/llvm-lib" \
+                "LLVM-19.1.7-macOS-X64/bin/llvm-rc"
+              sudo mkdir -p /usr/local/opt/lld/bin
+              for tool in lld-link ld.lld llvm-lib llvm-rc; do
+                sudo install -m 0755 "$RUNNER_TEMP/lld/bin/$tool" "/usr/local/opt/lld/bin/$tool"
+                sudo ln -sfn "/usr/local/opt/lld/bin/$tool" "/usr/local/bin/$tool"
               done
-              if [ -z "$src" ] && [ "$tool" = lld-link -o "$tool" = ld.lld ]; then
-                [ -x "${lld_prefix:-/nonexistent}/bin/$tool" ] && src="$lld_prefix/bin/$tool"
-              fi
-              if [ -n "$src" ]; then
-                sudo ln -sfn "$src" "/usr/local/bin/$tool"
-              else
-                echo "::warning::$tool is not in the llvm or lld keg; the package and payload steps may fail"
-              fi
-            done
-            command -v lld-link >/dev/null && lld-link --version || echo "lld-link still unavailable"
+            fi
+            sudo ln -sfn "$(brew --prefix llvm@20)" /usr/local/opt/llvm
+            lld-link --version
           else
             brew install llvm lld mtools dtc blacktop/tap/ipsw
           fi
