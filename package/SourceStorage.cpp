@@ -71,14 +71,16 @@ static void boot_log_check(void *, wait_result_t)
             snprintf(text, sizeof text, "log writing: rounds %u errors %u", rounds, errors);
             if (&boot_progress_stage) boot_progress_stage(text);
             reported = 1;
-        } else if (!rounds && (tick % 20) == 5) {
+        } else if (!rounds && (tick == 0 || (tick % 5) == 0)) {
+            // A refused window shows its reason on the progress page from the very first round,
+            // because the boot can stop only seconds after UFS starts and a later photo misses it.
             char text[96];
             snprintf(text, sizeof text, "log st=%u e=%u %s", state, errors, why ? why : "-");
             if (&boot_progress_stage) boot_progress_stage(text);
             printf("SourceStorage: %s\n", text);
         }
         ++tick;
-        IOSleep(reported ? 1000 : 3000);
+        IOSleep(reported ? 1000 : 1000);
     }
 }
 
