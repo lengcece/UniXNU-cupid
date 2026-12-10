@@ -168,31 +168,37 @@ jobs:
             sudo mkdir -p /opt/homebrew/opt
             sudo ln -sfn "$(brew --prefix llvm@20)" /opt/homebrew/opt/llvm
             /opt/homebrew/opt/llvm/bin/llvm-objcopy --version
-            # The package step links EDK II's BaseTools with lld-link, llvm-lib and llvm-rc,
-            # and the payload step uses ld.lld. The Intel llvm@20 keg carries no lld
-            # binaries at all, and the lld formula has no Intel bottle, so take the
-            # official x86_64 macOS build (last published for 19.1.7) and expose the
-            # four tools on PATH and under /usr/local/opt/lld, where UniXNU looks.
+            # The package step links EDK II's BaseTools with lld-link, llvm-lib and
+            # llvm-rc, and the payload step uses ld.lld. This Intel llvm@20 keg carries
+            # no lld binaries at all and the lld formula has no Intel bottle, so take
+            # the official x86_64 macOS build (last published for 19.1.7).
             if ! command -v lld-link >/dev/null; then
-              mkdir -p "$RUNNER_TEMP/lld"
-              gh release download llvmorg-19.1.7 -R llvm/llvm-project \
-                -p 'LLVM-19.1.7-macOS-X64.tar.xz' -D "$RUNNER_TEMP/lld" --clobber
-              ls -l "$RUNNER_TEMP/lld"
-              # bsdtar ignores --strip-components once members are named on the command
-              # line, so find where the archive actually put the tools instead of guessing.
-              tar -xJf "$RUNNER_TEMP/lld/LLVM-19.1.7-macOS-X64.tar.xz" -C "$RUNNER_TEMP/lld" \
-                'LLVM-19.1.7-macOS-X64/bin/lld-link' \
-                'LLVM-19.1.7-macOS-X64/bin/ld.lld' \
-                'LLVM-19.1.7-macOS-X64/bin/llvm-lib' \
-                'LLVM-19.1.7-macOS-X64/bin/llvm-rc' || true
-              LLD_BIN="$(dirname "$(find "$RUNNER_TEMP/lld" -name lld-link -print -quit)")"
-              echo "lld bin dir: $LLD_BIN"
-              ls -l "$LLD_BIN" || true
+              LLD_DIR="$RUNNER_TEMP/lld"
+              mkdir -p "$LLD_DIR"
+              curl -fL --retry 3 --retry-delay 5 -o "$LLD_DIR/llvm.tar.xz" \
+                https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-macOS-X64.tar.xz
+              # bin/lld-link and bin/ld.lld are symlinks to bin/lld, so extract the whole
+              # bin directory: naming only the links leaves them dangling and install dies.
+              tar -xJf "$LLD_DIR/llvm.tar.xz" -C "$LLD_DIR" 'LLVM-19.1.7-macOS-X64/bin' || true
+              LLD_BIN="$(dirname "$(find "$LLD_DIR" -name lld-link -print -quit)")"
+              echo "::warning::lld bin dir=[$LLD_BIN] contents=[$(ls "$LLD_BIN" 2>/dev/null | tr '\n' ' ')]"
               sudo mkdir -p /usr/local/opt/lld/bin
-              for tool in lld-link ld.lld llvm-lib llvm-rc; do
-                sudo install -m 0755 "$LLD_BIN/$tool" "/usr/local/opt/lld/bin/$tool"
-                sudo ln -sfn "/usr/local/opt/lld/bin/$tool" "/usr/local/bin/$tool"
+              for tool in lld llvm-lib llvm-rc; do
+                if [ -e "$LLD_BIN/$tool" ]; then
+                  sudo cp -L "$LLD_BIN/$tool" "/usr/local/opt/lld/bin/$tool"
+                  sudo chmod 755 "/usr/local/opt/lld/bin/$tool"
+                  sudo ln -sfn "/usr/local/opt/lld/bin/$tool" "/usr/local/bin/$tool"
+                else
+                  echo "::warning::$tool is missing from the llvm archive"
+                fi
               done
+              for link in lld-link ld.lld; do
+                if [ -x "/usr/local/opt/lld/bin/lld" ]; then
+                  sudo ln -sfn "/usr/local/opt/lld/bin/lld" "/usr/local/opt/lld/bin/$link"
+                  sudo ln -sfn "/usr/local/opt/lld/bin/lld" "/usr/local/bin/$link"
+                fi
+              done
+              rm -f "$LLD_DIR/llvm.tar.xz"
             fi
             sudo ln -sfn "$(brew --prefix llvm@20)" /usr/local/opt/llvm
             lld-link --version
