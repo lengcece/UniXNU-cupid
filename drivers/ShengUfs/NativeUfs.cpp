@@ -1501,9 +1501,9 @@ StoreGeometry gStoreGeometry;
 uint64_t gStoreRegionFirst, gStoreRegionBlocks;
 // The diagnostic log (log=1): always the last 32 MiB of userdata, so the Data store's place does not depend on logging.
 constexpr uint64_t kLogReserveBlocks = 8192;
-// The log's export region: the 256 MiB just below the log window (the render server's pipeline caches, kits/sheng BootLog.c). It is
-// part of the log's write window, so the store ends below both.
-constexpr uint64_t kExportBlocks = 65536;
+// The log's export region just below the log window (the render server's pipeline caches). The upstream board reserves 256 MiB, but
+// this board only needs the writer's own blocks, and a smaller window means a much lighter one-shot write session at boot.
+constexpr uint64_t kExportBlocks = 1024;
 uint64_t gLogRegionFirst, gLogRegionBlocks;
 // The reserve at the end of userdata that the Data store stays clear of: the log and its export region sit inside it (log=1), the rest
 // is unused. log-reserve=<MiB>, default 1024; 0 gives all the room to Data and is only accepted with the log off. The store's place

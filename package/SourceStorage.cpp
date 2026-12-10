@@ -54,32 +54,31 @@ extern "C" const char *volatile boot_log_open_refusal;
 // keeps the message buffer up to the hang.
 static void boot_log_check(void *, wait_result_t)
 {
-    unsigned waited = 0;
-    for (; waited < 30 && !boot_log_rounds; ++waited) {
-        if (boot_log_state == 3) break;
-        IOSleep(1000);
-    }
-    if (!boot_log_rounds) {
-        printf("SourceStorage: log unavailable (state %u, rounds %u, errors %u, open: %s)\n", boot_log_state,
-               boot_log_rounds, boot_log_errors, boot_log_open_refusal ? boot_log_open_refusal : "no refusal");
-        char text[96];
-        snprintf(text, sizeof text, "log no write: state %u errors %u", boot_log_state, boot_log_errors);
-        if (&boot_progress_stage) boot_progress_stage(text);
-        return;
-    }
     // Keep the console on the medium from here on: this thread is the writer, so the
     // text of whatever comes next is captured even if the boot later stops making progress.
+    // It never gives up: a refused window is retried inside boot_log_tick, and while nothing
+    // has reached the medium yet the progress page carries the state every 20th round so one
+    // photo still tells why.
+    unsigned tick = 0;
     int reported = 0;
     for (;;) {
         boot_log_tick(1);
-        // One screen line for the first successful flush: a photo then tells "writing" from "no write" above.
-        if (!reported && boot_log_rounds) {
+        const unsigned state = boot_log_state, rounds = boot_log_rounds, errors = boot_log_errors;
+        const char *why = boot_log_open_refusal;
+        if (!reported && rounds) {
+            // One screen line for the first successful flush: a photo then tells "writing" from "no write" below.
             char text[96];
-            snprintf(text, sizeof text, "log writing: rounds %u errors %u", boot_log_rounds, boot_log_errors);
+            snprintf(text, sizeof text, "log writing: rounds %u errors %u", rounds, errors);
             if (&boot_progress_stage) boot_progress_stage(text);
             reported = 1;
+        } else if (!rounds && (tick % 20) == 5) {
+            char text[96];
+            snprintf(text, sizeof text, "log st=%u e=%u %s", state, errors, why ? why : "-");
+            if (&boot_progress_stage) boot_progress_stage(text);
+            printf("SourceStorage: %s\n", text);
         }
-        IOSleep(1000);
+        ++tick;
+        IOSleep(reported ? 1000 : 3000);
     }
 }
 
