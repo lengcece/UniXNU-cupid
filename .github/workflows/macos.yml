@@ -61,21 +61,31 @@ jobs:
         if: github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
+          # This step runs before the checkout, so gh has no git directory to
+          # infer the repository from; without GH_REPO every gh call fails.
+          GH_REPO: ${{ github.repository }}
         run: |
-          # Cancel this run when a boot image already exists or an arm64 kernel job is really building.
-          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/macos.yml/runs?per_page=12" --jq '.workflow_runs[].id'); do
+          # Stop this scheduled run only when *this commit* already has a boot
+          # image or is already building. Any other commit's artifact is not a
+          # reason to skip: a new diagnostic commit must still be built.
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/macos.yml/runs?per_page=20" \
+            --jq '.workflow_runs[] | "\(.id) \(.head_sha) \(.status)"' > /tmp/runs.txt
+          while read -r id sha status; do
+            [ -z "$id" ] && continue
             [ "$id" = "$GITHUB_RUN_ID" ] && continue
+            [ "$sha" = "$GITHUB_SHA" ] || continue
             if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq '.artifacts[].name' | grep -q '^cupid-bootimg'; then
-              echo "a boot image already exists (run $id): stopping this scheduled run"
-              gh run cancel "$GITHUB_RUN_ID"; sleep 30; exit 1
+              echo "an artifact for $GITHUB_SHA already exists (run $id): stopping this scheduled run"
+              gh run cancel "$GITHUB_RUN_ID" 2>/dev/null || true
+              exit 0
             fi
-            live=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" --jq '[.jobs[] | select((.labels | index("macos-26")) and .status == "in_progress" and .started_at)] | length')
-            if [ "$live" != "0" ]; then
-              echo "an arm64 kernel job is already building (run $id): stopping this scheduled run"
-              gh run cancel "$GITHUB_RUN_ID"; sleep 30; exit 1
+            if [ "$status" = "in_progress" ] || [ "$status" = "queued" ]; then
+              echo "another run of $GITHUB_SHA is already $status (run $id): stopping this scheduled run"
+              gh run cancel "$GITHUB_RUN_ID" 2>/dev/null || true
+              exit 0
             fi
-          done
-          echo "no boot image yet and no arm64 build running: this run goes on"
+          done < /tmp/runs.txt
+          echo "this commit has no artifact and no live build: this run goes on"
 
       - name: Check out the device repository
         uses: actions/checkout@v4
