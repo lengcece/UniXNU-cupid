@@ -126,6 +126,12 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: UniXNU/uefi-sheng
+          # Pin the firmware to the revision the cupid launchd milestone was
+          # built with (2026-11-15 merge, HEAD on 2026-11-22/23). The 11-28..12-04
+          # memory-reclaim commits (static Kernel 0xA8000000+256 MiB carveout,
+          # dynamic 8-16 GiB map, DBI dump reclaim) change the XNU memory map and
+          # are the prime suspect for the post-early_boot stall + magenta band.
+          ref: b303410c8e401fc9419ae65a024356ed09a438ef
           path: uefi-sheng
           persist-credentials: false
 
