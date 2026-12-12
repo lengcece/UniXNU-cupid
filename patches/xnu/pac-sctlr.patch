@@ -1,0 +1,22 @@
+diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
+index 6aa6fe4..740433e 100644
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -758,6 +758,17 @@ common_start:
+ 	bne		.
+ #endif /* !VMAPPLE */
+ 
++	/* cupid: arm64e userland needs PAC to be enabled in SCTLR_EL1.
++	 * This kernel is built as arm64, so HAS_APPLE_PAC is 0 and
++	 * SCTLR_PAC_KEYS_DEFAULT is 0: the write above clears the
++	 * EnIA/EnIB/EnDA/EnDB bits that iBoot left set, which turns every
++	 * PAC instruction in userspace into an undefined instruction. */
++	mrs		x2, SCTLR_EL1
++	MOV64	x3, 0xF0000000
++	orr		x2, x2, x3
++	msr		SCTLR_EL1, x2
++	isb		sy
++
+ #if (!CONFIG_KERNEL_INTEGRITY || (CONFIG_KERNEL_INTEGRITY && !defined(KERNEL_INTEGRITY_WT)))
+ 	/* Watchtower
+ 	 *
