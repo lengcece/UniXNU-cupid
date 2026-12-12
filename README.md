@@ -1,15 +1,18 @@
 > [!IMPORTANT]
-> **Work in progress — the kernel hard-locks ~2 s into boot.**
+> **Work in progress — the kernel reaches iOS userland; `launchd` dies on a pointer-authentication trap.**
 >
 > iOS 27.0.1 (24A446) on the Xiaomi 12 (`cupid`, SM8450) is under active
 > development by a very small team. **No cupid port has reached SpringBoard on
 > any iOS version yet**, so there is no finished build to copy from.
 >
 > Current state (2026-12-12): CI produces a real `boot.img`; it flashes to
-> `boot_b`, the bootloader starts it, and the kernel then stops dead at ~2 s
-> inside `STARTUP(EARLY_BOOT) vm_swapout_create_threads()`, while creating the
-> third early kernel thread — before any IOKit driver (including UFS) is probed.
-> `notes/EARLY-BOOT-LOCKUP.md` records the full evidence trail.
+> `boot_b`; the kernel mounts the iOS 27 root from the userdata `SHNGROOT`
+> windows with its own SM8450 UFS driver and APFS, then execs `/sbin/launchd`,
+> which dies immediately on an EL0 pointer-auth failure
+> (`OS_REASON_PAC_EXCEPTION` / `EXC_ARM_PAC_FAIL`, delivered as `BRK #0xC47x`)
+> and takes the kernel down with `initproc failed to start`.
+> `notes/PAC-BRK-2026-12-12.md` records the evidence trail; the earlier 2-second
+> lockup (`notes/EARLY-BOOT-LOCKUP.md`) is resolved by `sheng-smp=0`.
 >
 > **Contributions welcome** — see [How to help](#how-to-help). Build failures
 > and panics are expected; please attach the boot-progress reading instead of a
@@ -21,16 +24,17 @@
 
 **目标**：在小米 12（`cupid`，高通 SM8450）上跑 **iOS 27.0.1（24A446）**，对 iOS 呈现为 **iPhone 16 Pro Max（iPhone17,2 / D94AP）**。
 
-**现在到哪一步**：CI 能产出真正的 `boot.img`，能刷进 `boot_b`、由引导程序启动；然后内核在约 **2 秒**时**整机硬死**（不是 panic）。死点在
-`STARTUP(EARLY_BOOT)` 的 `vm_swapout_create_threads()` 里创建第三个内核线程处，
-所有驱动（含 UFS）都还没被探测到。
+**现在到哪一步**：CI 能产出真正的 `boot.img`，能刷进 `boot_b`；内核用自己的 SM8450 UFS 驱动读 userdata 的 `SHNGROOT` 窗口、挂上 APFS 根卷，随后 exec `/sbin/launchd`——launchd 立刻死于 EL0 指针认证失败
+（`OS_REASON_PAC_EXCEPTION` / `EXC_ARM_PAC_FAIL`，以 `BRK #0xC47x` 投递），
+内核随之 `initproc failed to start` panic。证据见 [`notes/PAC-BRK-2026-12-12.md`](notes/PAC-BRK-2026-12-12.md)；此前的“2 秒硬死”已由 `sheng-smp=0` 解决。
 
 **重要背景**：到目前为止**没有任何小米 12 的 iOS 移植进过桌面**（iOS 16、17 也没有），
 没有成品可以照抄；同 SoC 唯一跑进 SpringBoard 的参考是一加 10 Pro（negroni，iOS 16 用户层）。
 
-**最需要的帮助**：`kernel_thread_create()` → `stack_alloc()` → `kernel_memory_allocate()`
-这条路径，在关中断、单核、Gunyah 虚拟化、4 KiB 页的情况下为什么会卡死。
-完整证据链见 [`notes/EARLY-BOOT-LOCKUP.md`](notes/EARLY-BOOT-LOCKUP.md)。
+**最需要的帮助**：arm64e 用户态在**非 Apple 核**上的 PAC 语义——内核是否必须自己写入 EL0 的
+PAC key（`APIA/APIB/APDA/APDB/APGA`）、`TFRO_PAC_ENFORCE_USER_STATE` 的签名与用户态验证是否
+必须用同一套 key，以及 `BRK #0xC47x` 这只 trap 究竟由谁发出。证据见
+[`notes/PAC-BRK-2026-12-12.md`](notes/PAC-BRK-2026-12-12.md)。
 
 **怎么参与**：开 Discussion 或 issue，中英文都行；只想复现构建的话不需要手机，CI 日志全公开。
 
