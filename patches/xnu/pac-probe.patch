@@ -1,5 +1,5 @@
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
-index 0554aa8..8c7f65f 100644
+index 0554aa8..2e79f46 100644
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
 @@ -26,6 +26,7 @@
@@ -10,7 +10,34 @@ index 0554aa8..8c7f65f 100644
  #include <arm/caches_internal.h>
  #include <arm/cpu_data.h>
  #include <arm/cpu_data_internal.h>
-@@ -1616,6 +1617,30 @@ extern int gARM_FEAT_FPAC;
+@@ -1537,6 +1538,26 @@ handle_user_breakpoint(arm_saved_state_t *state, uint64_t esr __unused)
+ 			if (descriptor->base == PTRAUTH_TRAP_START) {
+ 				exception &= ~(EXC_MAY_BE_UNRECOVERABLE_BIT);
+ 				exception |= EXC_PTRAUTH_BIT;
++				/*
++				 * cupid PAC probe: on non-FPAC parts the OS reports a
++				 * ptrauth failure as BRK #0xC47x. Print the trap context
++				 * to the boot console before it becomes fatal.
++				 */
++				{
++					unsigned long long pc = get_saved_state_pc(state);
++					unsigned long long x16 = saved_state64(state)->x[16];
++					unsigned long long lr = saved_state64(state)->x[30];
++					unsigned long long sp = get_saved_state_sp(state);
++					uint32_t words[5] = { 0 };
++
++					(void)copyin((user_addr_t)(pc - 16), (char *)words, sizeof(words));
++					printf("cupid-pac brk=%04x key=%s pc=%llx x16=%llx lr=%llx sp=%llx\n",
++					    brk_label,
++					    ptrauth_key_to_string((ptrauth_key)(brk_label - PTRAUTH_TRAP_START)),
++					    pc, x16, lr, sp);
++					printf("cupid-pac ins %08x %08x %08x %08x %08x\n",
++					    words[0], words[1], words[2], words[3], words[4]);
++				}
+ 			}
+ #endif /* __has_feature(ptrauth_calls) */
+ 		}
+@@ -1616,6 +1637,30 @@ extern int gARM_FEAT_FPAC;
  extern int gARM_FEAT_FPACCOMBINE;
  extern int gARM_FEAT_PAuth2;
  
@@ -41,7 +68,7 @@ index 0554aa8..8c7f65f 100644
  /**
   * Determines whether a fault address taken at EL0 contains a PAC error code
   * corresponding to the specified kind of ptrauth key.
-@@ -1713,6 +1738,7 @@ handle_pc_align(arm_saved_state_t *ss)
+@@ -1713,6 +1758,7 @@ handle_pc_align(arm_saved_state_t *ss)
  	uint64_t pc = get_saved_state_pc(ss);
  	if (user_fault_matches_pac_error_code(pc, pc, false)) {
  		exc |= EXC_PTRAUTH_BIT;
@@ -49,7 +76,7 @@ index 0554aa8..8c7f65f 100644
  	}
  #endif /* __has_feature(ptrauth_calls) */
  
-@@ -1738,6 +1764,7 @@ handle_sp_align(arm_saved_state_t *ss)
+@@ -1738,6 +1784,7 @@ handle_sp_align(arm_saved_state_t *ss)
  #if __has_feature(ptrauth_calls)
  	if (user_fault_matches_pac_error_code(get_saved_state_sp(ss), get_saved_state_pc(ss), true)) {
  		exc |= EXC_PTRAUTH_BIT;
@@ -57,7 +84,7 @@ index 0554aa8..8c7f65f 100644
  	}
  #endif /* __has_feature(ptrauth_calls) */
  
-@@ -2076,6 +2103,7 @@ handle_user_abort(arm_saved_state_t *state, uint64_t esr, vm_offset_t fault_addr
+@@ -2076,6 +2123,7 @@ handle_user_abort(arm_saved_state_t *state, uint64_t esr, vm_offset_t fault_addr
  	bool is_data_abort = (ESR_EC(esr) == ESR_EC_DABORT_EL0);
  	if (user_fault_matches_pac_error_code(fault_addr, get_saved_state_pc(state), is_data_abort)) {
  		exc |= EXC_PTRAUTH_BIT;
@@ -65,7 +92,7 @@ index 0554aa8..8c7f65f 100644
  	}
  #endif /* __has_feature(ptrauth_calls) */
  
-@@ -2821,6 +2849,8 @@ handle_msr_trap(arm_saved_state_t *state, uint64_t esr)
+@@ -2821,6 +2869,8 @@ handle_msr_trap(arm_saved_state_t *state, uint64_t esr)
  	COPYIN(get_saved_state_pc(state), (char *)&instr, sizeof(instr));
  	codes[1] = instr;
  
