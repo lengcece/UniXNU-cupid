@@ -1,6 +1,10 @@
+> **Resolved 2026-12-12.** The lockup was `sheng-smp=1` with no secondary CPU
+> online: `pmap_enter()` waits forever on a TLB shootdown / xcall that never
+> completes. With `sheng-smp=0` the kernel walks straight past this point and
+> reaches userland. See [`PAC-BRK-2026-12-12.md`](PAC-BRK-2026-12-12.md).
 # Early-boot lockup on cupid (iOS 27, 24A446)
 
-Status: **open**, recorded 2026-12-12. The kernel stops dead roughly two seconds
+Status: **resolved** 2026-12-12 (was: open). The kernel stops dead roughly two seconds
 after hand-off, before any IOKit driver is probed.
 
 ## Symptom
