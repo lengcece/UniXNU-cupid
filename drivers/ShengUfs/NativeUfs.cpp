@@ -131,8 +131,11 @@ static bool contains (const char *data, size_t length, const char *needle)
   return false;
 }
 
+extern "C" void boot_progress_stage (const char *text);
+
 IOService *NativeUfs::probe (IOService *provider, SInt32 *score)
 {
+  boot_progress_stage ("ufs probe");
   native_ufs_probe_calls = native_ufs_probe_calls + 1;
   if (OSDynamicCast (IOPlatformExpertDevice, provider)) {
     // Second personality (KernelConfigTables: IOMatchCategory NativeUfsRoot): attaches to the
@@ -2843,6 +2846,7 @@ static void mediaReportThread (void *, wait_result_t)
 
 bool NativeUfs::start (IOService *provider)
 {
+  boot_progress_stage ("ufs start");
   unsigned probe = 0, rootMode = 0;
   PE_parse_boot_argn ("native-ufs-probe", &probe, sizeof (probe));
   PE_parse_boot_argn ("native-ufs-root", &rootMode, sizeof (rootMode));
@@ -2964,12 +2968,14 @@ bool NativeUfs::start (IOService *provider)
 bool NativeUfs::startRoot (IOService *provider)
 {
   const char *why = "";
+  boot_progress_stage ("ufs startRoot");
   native_ufs_root_step = 1;
   if (!hostBringUp (&why)) {
     rootDiagnosticFailure (why);
     IOLog ("NativeUfs: root bring-up failed: %s\n", why);
     return false;
   }
+  boot_progress_stage ("ufs bringup ok");
   native_ufs_root_step = 2;
   RootLayout *layout = static_cast<RootLayout *> (IOMalloc (sizeof (RootLayout)));
   if (!layout || !findRootLayout (layout, &why)) {
@@ -2978,6 +2984,7 @@ bool NativeUfs::startRoot (IOService *provider)
     if (layout) IOFree (layout, sizeof (RootLayout));
     return false;
   }
+  boot_progress_stage ("ufs layout ok");
   native_ufs_root_step = 3;
   if (layout->manifestStatus != 0) {
     rootDiagnosticFailure ("root manifest rejected");
