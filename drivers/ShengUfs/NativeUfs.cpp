@@ -1756,8 +1756,8 @@ static unsigned logMode (void)
 {
   static int cached = -1;
   if (cached < 0) {
-    uint32_t value = 1;   // cupid bring-up: the log is on unless the board turns it off
-    if (PE_parse_boot_argn ("log", &value, sizeof (value)) && value > 1) value = 0;
+    uint32_t value = 0;
+    if (!PE_parse_boot_argn ("log", &value, sizeof (value)) || value > 1) value = 0;
     cached = static_cast<int> (value);
   }
   return static_cast<unsigned> (cached);
@@ -1790,15 +1790,6 @@ extern "C" int native_ufs_log_open (uint64_t *firstLba, uint64_t *blocks, const 
     }
   }
   if (why) *why = reason;
-  if (!ok) {
-    // The first refused open is the one failure a photo can still show: the board progress page
-    // carries the reason, and the kernel console keeps it too for the ring mirror.
-    extern void boot_progress_stage (const char *) __attribute__ ((weak_import));
-    char text[96];
-    snprintf (text, sizeof text, "ufslog: %s", reason);
-    if (&boot_progress_stage) boot_progress_stage (text);
-    printf ("NativeUfs: %s\n", text);
-  }
   return ok;
 }
 

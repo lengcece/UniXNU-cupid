@@ -40,9 +40,6 @@ extern "C" const char *volatile native_ufs_root_failure;
 // minimal kernel does not include it; a weak definition keeps the archive
 // linkable and is replaced when the diagnostic component is built in.
 extern "C" __attribute__((weak)) void boot_progress_poll(void) {}
-// Puts one line on the board progress page. It lives in the kernel (osfmk/kern/boot_progress.c) and is absent
-// from a kernel built without it, so every caller checks the address; declared here, before the first use.
-extern "C" void boot_progress_stage(const char *) __attribute__((weak_import));
 // Starts the log writer (BootLog.c); the board page calls it when that page is built in.
 extern "C" void boot_log_tick(unsigned now);
 extern "C" volatile uint32_t boot_log_state, boot_log_rounds, boot_log_errors;
@@ -54,33 +51,21 @@ extern "C" const char *volatile boot_log_open_refusal;
 // keeps the message buffer up to the hang.
 static void boot_log_check(void *, wait_result_t)
 {
-    // Keep the console on the medium from here on: this thread is the writer, so the
-    // text of whatever comes next is captured even if the boot later stops making progress.
-    // It never gives up: a refused window is retried inside boot_log_tick, and while nothing
-    // has reached the medium yet the progress page carries the state every 20th round so one
-    // photo still tells why.
-    unsigned tick = 0;
-    int reported = 0;
-    for (;;) {
-        boot_log_tick(1);
-        const unsigned state = boot_log_state, rounds = boot_log_rounds, errors = boot_log_errors;
-        const char *why = boot_log_open_refusal;
-        if (!reported && rounds) {
-            // One screen line for the first successful flush: a photo then tells "writing" from "no write" below.
-            char text[96];
-            snprintf(text, sizeof text, "log writing: rounds %u errors %u", rounds, errors);
-            if (&boot_progress_stage) boot_progress_stage(text);
-            reported = 1;
-        } else if (!rounds && (tick == 0 || (tick % 5) == 0)) {
-            // A refused window shows its reason on the progress page from the very first round,
-            // because the boot can stop only seconds after UFS starts and a later photo misses it.
-            char text[96];
-            snprintf(text, sizeof text, "log st=%u e=%u %s", state, errors, why ? why : "-");
-            if (&boot_progress_stage) boot_progress_stage(text);
-            printf("SourceStorage: %s\n", text);
-        }
-        ++tick;
-        IOSleep(reported ? 1000 : 1000);
+    unsigned waited = 0;
+    for (; waited < 30 && !boot_log_rounds; ++waited) {
+        if (boot_log_state == 3) break;
+        IOSleep(1000);
+    }
+    if (!boot_log_rounds)
+        panic("SourceStorage: log has no log (state %u, rounds %u, errors %u, open: %s)", boot_log_state,
+              boot_log_rounds, boot_log_errors, boot_log_open_refusal ? boot_log_open_refusal : "no refusal");
+    uint32_t last = boot_log_rounds;
+    for (unsigned still = 0; boot_log_state == 2; IOSleep(1000)) {
+        const uint32_t now = boot_log_rounds;
+        still = now == last ? still + 1 : 0;
+        last = now;
+        if (still >= 20)
+            panic("SourceStorage: log writer stalled for 20 s after %u rounds (errors %u)", now, boot_log_errors);
     }
 }
 
@@ -278,32 +263,17 @@ extern "C" const OSMetaClass *native_source_storage_parent(void)
 
 // The Data seed the loader placed in /chosen/memory-map. Its disk starts after UFS, whose store window
 // keeps the changed pages of the seed when the board enables persistence.
-// The bring-up progress page draws the last six of these on the screen, so a boot that
-// stops making progress still shows the last step it reached in a photo of the phone.
-static void stage(const char *text)
-{
-    printf("SourceStorage: %s\n", text);
-    if (&boot_progress_stage) boot_progress_stage(text);
-}
-
 static void start_data_disk(IOService *provider)
 {
-    stage("data disk: probe");
     IORegistryEntry *map = IORegistryEntry::fromPath("/chosen/memory-map", gIODTPlane);
     const bool seed = map && (map->getProperty("PackedRAMDisk") || map->getProperty("RAMDisk"));
     OSSafeReleaseNULL(map);
-    stage(seed ? "data disk: seed yes" : "data disk: no seed");
     if (!seed) return;
     IOService *disk = OSDynamicCast(IOService, OSMetaClass::allocClassWithName("NativeRamBlock"));
-    stage(disk ? "data disk: allocated" : "data disk: alloc failed");
     if (!disk) panic("SourceStorage: cannot allocate the Data disk");
-    if (!disk->init()) panic("SourceStorage: Data disk init failed");
-    stage("data disk: init done");
-    if (!disk->attach(provider)) panic("SourceStorage: Data disk attach failed");
-    stage("data disk: attach done");
-    stage("data disk: start begin");
-    if (!disk->start(provider)) panic("SourceStorage: Data disk start failed");
-    stage("data disk: started");
+    const char *step = !disk->init() ? "init" : !disk->attach(provider) ? "attach" : !disk->start(provider) ? "start" : nullptr;
+    if (step) panic("SourceStorage: Data disk %s failed", step);
+    printf("SourceStorage: Data disk started\n");
 }
 
 extern "C" void native_source_storage_start(void)
@@ -348,23 +318,14 @@ extern "C" void native_source_storage_start(void)
     if (step)
         panic("SourceStorage: UFS %s failed (root step %u: %s)", step, native_ufs_root_step,
               native_ufs_root_failure ? native_ufs_root_failure : "no reason recorded");
-    stage("ufs started");
-    // The UFS log area exists from here on. Start the writer unconditionally and put its
-    // state on the screen too: a refused log is the one failure a photo can still show.
-    boot_log_tick(0);
-    if (boot_log_state != 2) {
-        char text[96];
-        snprintf(text, sizeof text, "log refused (state %u): %s", boot_log_state,
-                 boot_log_open_refusal ? boot_log_open_refusal : "no reason");
-        if (&boot_progress_stage) boot_progress_stage(text);
-        printf("SourceStorage: %s\n", text);
-    } else {
-        stage("log writer open");
-    }
-    thread_t check;
-    if (kernel_thread_start(boot_log_check, nullptr, &check) == KERN_SUCCESS)
-        thread_deallocate(check);
+    printf("SourceStorage: UFS started through public IOStorageFamily interface\n");
     start_data_disk(provider);
-    stage("bring-up done");
+    // The UFS log area exists from here on; the writer only runs with log=1.
+    boot_log_tick(0);
+    unsigned log = 0;
+    thread_t check;
+    if (PE_parse_boot_argn("log", &log, sizeof(log)) && log == 1 &&
+        kernel_thread_start(boot_log_check, nullptr, &check) == KERN_SUCCESS)
+        thread_deallocate(check);
     ufsBench();
 }

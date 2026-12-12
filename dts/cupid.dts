@@ -33,24 +33,6 @@
             no-map;
         };
     };
-
-    // ST FingerTip (V521 / "l3") touch, as bsd/dev/cupid_fts.c expects it.
-    // Bases are SM8450 SoC constants; pins and geometry are cupid's own:
-    // MOSI/MISO/CLK GPIO16-18 (QUPv3 SE4), CS GPIO19, IRQ GPIO21, reset GPIO20,
-    // avdd = PM8550 LDO C7 (L7C), vdd = L2C, 12 MHz, 1080x2400 at 10x units.
-    arm-io {
-        cupid-touch {
-            spi-base = <0x990000>;
-            tlmm-base = <0xf000000>;
-            gcc-base = <0x100000>;
-            rsc-base = <0x17a20000>;
-            cmd-db-base = <0x80860000>;
-            gpio-offset = <0x100000>;
-            pins = <16 17 18 19 21 20>;
-            max-x = <10800>;
-            max-y = <24000>;
-        };
-    };
 };
 
 // cpu0-3 Cortex-A510 (E); cpu4-6 Cortex-A710 and cpu7 Cortex-X2 (P).
