@@ -1,0 +1,51 @@
+diff --git a/osfmk/kern/thread.c b/osfmk/kern/thread.c
+index 25245be..b66c02d 100644
+--- a/osfmk/kern/thread.c
++++ b/osfmk/kern/thread.c
+@@ -1904,11 +1904,14 @@ kernel_thread_create(
+ 	if (result != KERN_SUCCESS) {
+ 		return result;
+ 	}
++	extern void boot_progress_stage(const char *text);
++	boot_progress_stage("ktc: thread created");
+ 
+ 	task_unlock(task);
+ 	lck_mtx_unlock(&tasks_threads_lock);
+ 
+ 	stack_alloc(thread);
++	boot_progress_stage("ktc: stack attached");
+ 	assert(thread->kernel_stack != 0);
+ #if !defined(XNU_TARGET_OS_OSX)
+ 	if (priority > BASEPRI_KERNEL)
+diff --git a/osfmk/vm/vm_compressor_backing_store.c b/osfmk/vm/vm_compressor_backing_store.c
+index 96f36cc..8127647 100644
+--- a/osfmk/vm/vm_compressor_backing_store.c
++++ b/osfmk/vm/vm_compressor_backing_store.c
+@@ -505,15 +505,19 @@ vm_swapout_create_threads(void)
+ 	thread = THREAD_NULL;
+ 
+ 	vm_log("creating swapfile creation thread\n");
++	extern void boot_progress_stage(const char *text);
++	boot_progress_stage("vm: before swapfile thread");
+ 	if (kernel_thread_create(vm_swapfile_create_thread_continue, NULL,
+ 	    BASEPRI_VM, &thread) != KERN_SUCCESS) {
+ 		panic("vm_swapfile_create_thread: create failed");
+ 	}
++	boot_progress_stage("vm: swapfile thread created");
+ 	thread_set_thread_name(thread, "VM_swapfile_create");
+ 	vm_swapfile_create_thread = thread;
+ 	thread = THREAD_NULL;
+ 
+ 	vm_log("creating swapfile GC thread\n");
++	boot_progress_stage("vm: naming gc thread");
+ 	if (kernel_thread_create(vm_swapfile_gc_thread_continue, NULL,
+ 	    BASEPRI_VM, &thread) != KERN_SUCCESS) {
+ 		panic("vm_swapfile_gc_thread: create failed");
+@@ -534,6 +538,7 @@ vm_swapout_create_threads(void)
+ 
+ 	vm_swapfile_gc_thread = thread;
+ 	thread = THREAD_NULL;
++	boot_progress_stage("vm: swap threads ready");
+ }
+ STARTUP(EARLY_BOOT, STARTUP_RANK_MIDDLE, vm_swapout_create_threads);
+ 
