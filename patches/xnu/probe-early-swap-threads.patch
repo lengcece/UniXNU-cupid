@@ -1,12 +1,19 @@
 diff --git a/osfmk/kern/thread.c b/osfmk/kern/thread.c
-index 25245be..b66c02d 100644
+index 25245be..c0a897c 100644
 --- a/osfmk/kern/thread.c
 +++ b/osfmk/kern/thread.c
-@@ -1904,11 +1904,14 @@ kernel_thread_create(
+@@ -97,6 +97,7 @@
+ 
+ #include <kern/kern_types.h>
+ #include <kern/kalloc.h>
++#include <kern/boot_progress.h>
+ #include <kern/cpu_data.h>
+ #include <kern/extmod_statistics.h>
+ #include <kern/ipc_mig.h>
+@@ -1904,11 +1905,13 @@ kernel_thread_create(
  	if (result != KERN_SUCCESS) {
  		return result;
  	}
-+	extern void boot_progress_stage(const char *text);
 +	boot_progress_stage("ktc: thread created");
  
  	task_unlock(task);
@@ -18,14 +25,21 @@ index 25245be..b66c02d 100644
  #if !defined(XNU_TARGET_OS_OSX)
  	if (priority > BASEPRI_KERNEL)
 diff --git a/osfmk/vm/vm_compressor_backing_store.c b/osfmk/vm/vm_compressor_backing_store.c
-index 96f36cc..8127647 100644
+index 96f36cc..44e41ff 100644
 --- a/osfmk/vm/vm_compressor_backing_store.c
 +++ b/osfmk/vm/vm_compressor_backing_store.c
-@@ -505,15 +505,19 @@ vm_swapout_create_threads(void)
+@@ -36,6 +36,7 @@
+ #include <vm/vm_map_internal.h>
+ #include <vm/vm_log.h>
+ #include <vm/vm_page_internal.h>
++#include <kern/boot_progress.h>
+ 
+ #include <IOKit/IOHibernatePrivate.h>
+ #include <kern/counter.h>
+@@ -505,15 +506,18 @@ vm_swapout_create_threads(void)
  	thread = THREAD_NULL;
  
  	vm_log("creating swapfile creation thread\n");
-+	extern void boot_progress_stage(const char *text);
 +	boot_progress_stage("vm: before swapfile thread");
  	if (kernel_thread_create(vm_swapfile_create_thread_continue, NULL,
  	    BASEPRI_VM, &thread) != KERN_SUCCESS) {
