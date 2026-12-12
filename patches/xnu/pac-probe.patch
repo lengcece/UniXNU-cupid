@@ -1,5 +1,5 @@
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
-index 0554aa8..2e79f46 100644
+index 0554aa8..f881124 100644
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
 @@ -26,6 +26,7 @@
@@ -101,3 +101,29 @@ index 0554aa8..2e79f46 100644
  	exception_triage(exception, codes, numcodes);
  	__builtin_unreachable();
  }
+@@ -2922,6 +2972,25 @@ handle_pac_fail(arm_saved_state_t *state, uint64_t esr)
+ 		panic_with_thread_kernel_state(msg, state);
+ 	}
+ 
++	/*
++	 * cupid PAC probe v3: the hardware raised ESR_EC_PAC_FAIL from EL0.
++	 * Print key, faulting instruction and register context before the
++	 * exception becomes a fatal OS_REASON_PAC_EXCEPTION.
++	 */
++	{
++		uint32_t win[4] = { 0 };
++		if (get_saved_state_pc(state) > 16) {
++			(void)copyin((user_addr_t)(get_saved_state_pc(state) - 12),
++			    (char *)win, sizeof(win));
++		}
++		printf("cupid-pacf esr=%llx key=%d pc=%llx instr=%08x x16=%llx lr=%llx sp=%llx psr=%x\n",
++		    esr, (int)(esr & 0x3), get_saved_state_pc(state), instr,
++		    saved_state64(state)->x[16], saved_state64(state)->x[30],
++		    get_saved_state_sp(state), (unsigned)get_saved_state_cpsr(state));
++		printf("cupid-pacf win %08x %08x %08x %08x\n",
++		    win[0], win[1], win[2], win[3]);
++	}
++
+ 	codes[1] = instr;
+ 
+ 	exception_triage(exception, codes, numcodes);

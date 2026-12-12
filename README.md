@@ -9,7 +9,7 @@
 > `boot_b`; the kernel mounts the iOS 27 root from the userdata `SHNGROOT`
 > windows with its own SM8450 UFS driver and APFS, then execs `/sbin/launchd`,
 > which dies immediately on an EL0 pointer-auth failure
-> (`OS_REASON_PAC_EXCEPTION` / `EXC_ARM_PAC_FAIL`, delivered as `BRK #0xC47x`)
+> (`OS_REASON_PAC_EXCEPTION` / `EXC_ARM_PAC_FAIL`, raised by the hardware as `ESR_EC_PAC_FAIL`)
 > and takes the kernel down with `initproc failed to start`.
 > `notes/PAC-BRK-2026-12-12.md` records the evidence trail; the earlier 2-second
 > lockup (`notes/EARLY-BOOT-LOCKUP.md`) is resolved by `sheng-smp=0`.
@@ -25,7 +25,7 @@
 **目标**：在小米 12（`cupid`，高通 SM8450）上跑 **iOS 27.0.1（24A446）**，对 iOS 呈现为 **iPhone 16 Pro Max（iPhone17,2 / D94AP）**。
 
 **现在到哪一步**：CI 能产出真正的 `boot.img`，能刷进 `boot_b`；内核用自己的 SM8450 UFS 驱动读 userdata 的 `SHNGROOT` 窗口、挂上 APFS 根卷，随后 exec `/sbin/launchd`——launchd 立刻死于 EL0 指针认证失败
-（`OS_REASON_PAC_EXCEPTION` / `EXC_ARM_PAC_FAIL`，以 `BRK #0xC47x` 投递），
+（`OS_REASON_PAC_EXCEPTION` / `EXC_ARM_PAC_FAIL`，由硬件 `ESR_EC_PAC_FAIL` 直接触发），
 内核随之 `initproc failed to start` panic。证据见 [`notes/PAC-BRK-2026-12-12.md`](notes/PAC-BRK-2026-12-12.md)；此前的“2 秒硬死”已由 `sheng-smp=0` 解决。
 
 **重要背景**：到目前为止**没有任何小米 12 的 iOS 移植进过桌面**（iOS 16、17 也没有），
