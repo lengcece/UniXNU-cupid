@@ -1,0 +1,76 @@
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index 0554aa8..8c7f65f 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -26,6 +26,7 @@
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
+ 
++#include <kern/boot_progress.h>
+ #include <arm/caches_internal.h>
+ #include <arm/cpu_data.h>
+ #include <arm/cpu_data_internal.h>
+@@ -1616,6 +1617,30 @@ extern int gARM_FEAT_FPAC;
+ extern int gARM_FEAT_FPACCOMBINE;
+ extern int gARM_FEAT_PAuth2;
+ 
++extern int gARM_FEAT_PAuth;
++
++/*
++ * cupid PAC probe: dump the faulting context of every EL0 ptrauth failure on the
++ * boot progress page, so the first userland crash can be diagnosed without a
++ * serial console. Diagnostic only; no behaviour change.
++ */
++static void
++cupid_pac_stage(
++	const char *tag,
++	uint64_t pc,
++	uint64_t far,
++	uint64_t esr,
++	uint32_t instr)
++{
++	char row[128];
++
++	snprintf(row, sizeof(row), "%s pc=%llx far=%llx ins=%08x esr=%llx a=%d%d f=%d%d",
++	    tag, (unsigned long long)pc, (unsigned long long)far, instr,
++	    (unsigned long long)esr, gARM_FEAT_PAuth, gARM_FEAT_PAuth2,
++	    gARM_FEAT_FPAC, gARM_FEAT_FPACCOMBINE);
++	boot_progress_stage(row);
++}
++
+ /**
+  * Determines whether a fault address taken at EL0 contains a PAC error code
+  * corresponding to the specified kind of ptrauth key.
+@@ -1713,6 +1738,7 @@ handle_pc_align(arm_saved_state_t *ss)
+ 	uint64_t pc = get_saved_state_pc(ss);
+ 	if (user_fault_matches_pac_error_code(pc, pc, false)) {
+ 		exc |= EXC_PTRAUTH_BIT;
++		cupid_pac_stage("pacPC", pc, pc, 0, 0);
+ 	}
+ #endif /* __has_feature(ptrauth_calls) */
+ 
+@@ -1738,6 +1764,7 @@ handle_sp_align(arm_saved_state_t *ss)
+ #if __has_feature(ptrauth_calls)
+ 	if (user_fault_matches_pac_error_code(get_saved_state_sp(ss), get_saved_state_pc(ss), true)) {
+ 		exc |= EXC_PTRAUTH_BIT;
++		cupid_pac_stage("pacSP", get_saved_state_pc(ss), get_saved_state_sp(ss), 0, 0);
+ 	}
+ #endif /* __has_feature(ptrauth_calls) */
+ 
+@@ -2076,6 +2103,7 @@ handle_user_abort(arm_saved_state_t *state, uint64_t esr, vm_offset_t fault_addr
+ 	bool is_data_abort = (ESR_EC(esr) == ESR_EC_DABORT_EL0);
+ 	if (user_fault_matches_pac_error_code(fault_addr, get_saved_state_pc(state), is_data_abort)) {
+ 		exc |= EXC_PTRAUTH_BIT;
++		cupid_pac_stage("pacDA", get_saved_state_pc(state), fault_addr, esr, 0);
+ 	}
+ #endif /* __has_feature(ptrauth_calls) */
+ 
+@@ -2821,6 +2849,8 @@ handle_msr_trap(arm_saved_state_t *state, uint64_t esr)
+ 	COPYIN(get_saved_state_pc(state), (char *)&instr, sizeof(instr));
+ 	codes[1] = instr;
+ 
++	cupid_pac_stage("pacX", get_saved_state_pc(state), 0, esr, instr);
++
+ 	exception_triage(exception, codes, numcodes);
+ 	__builtin_unreachable();
+ }
