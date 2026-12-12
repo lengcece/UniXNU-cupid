@@ -1,10 +1,10 @@
 diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
-index ec136cc..d76d9a6 100644
+index d76d9a6..aa5441a 100644
 --- a/osfmk/arm/arm_init.c
 +++ b/osfmk/arm/arm_init.c
-@@ -376,6 +376,22 @@ arm_init(
- 	BootCpuData.jop_key = ml_default_jop_pid();
- #endif /* defined(HAS_APPLE_PAC) */
+@@ -392,6 +392,23 @@ arm_init(
+ 		}
+ 	}
  
 +	/*
 +	 * cupid: this kernel is built as arm64, so __arm64e__ is never defined,
@@ -12,12 +12,13 @@ index ec136cc..d76d9a6 100644
 +	 * therefore clears the EnIA/EnIB/EnDA/EnDB bits that iBoot left set,
 +	 * which makes every PAC instruction in arm64e userland an undefined
 +	 * instruction (launchd dies on its first autda). Put them back.
++	 * EnIA=31, EnIB=30, EnDA=27, EnDB=13 (SCTLR_PAC_KEYS_ENABLED).
 +	 */
 +	{
 +		uint64_t sctlr;
 +		__asm__ volatile("mrs %0, SCTLR_EL1" : "=r"(sctlr));
-+		if ((sctlr & 0xF0000000ULL) != 0xF0000000ULL) {
-+			sctlr |= 0xF0000000ULL;
++		if ((sctlr & 0xC8002000ULL) != 0xC8002000ULL) {
++			sctlr |= 0xC8002000ULL;
 +			__asm__ volatile("msr SCTLR_EL1, %0" :: "r"(sctlr));
 +		}
 +	}
