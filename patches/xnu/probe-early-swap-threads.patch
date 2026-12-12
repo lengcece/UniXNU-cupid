@@ -1,1 +1,165 @@
-{}
+diff --git a/osfmk/kern/stack.c b/osfmk/kern/stack.c
+index 1111ccf..60e2123 100644
+--- a/osfmk/kern/stack.c
++++ b/osfmk/kern/stack.c
+@@ -34,6 +34,7 @@
+ #include <mach/processor_set.h>
+ 
+ #include <kern/kern_types.h>
++#include <kern/boot_progress.h>
+ #include <kern/lock_group.h>
+ #include <kern/mach_param.h>
+ #include <kern/misc_protos.h>
+@@ -194,6 +195,7 @@ stack_alloc_internal(void)
+ 	    KMA_GUARD_STACK | KMA_KSTACK | KMA_KOBJECT | KMA_ZERO;
+ 
+ 	s = splsched();
++	boot_progress_stage("stk: before lock");
+ 	stack_lock();
+ 	stack_allocs++;
+ 	stack = stack_free_list;
+@@ -210,6 +212,7 @@ stack_alloc_internal(void)
+ 	stack_unlock();
+ 	splx(s);
+ 
++	boot_progress_stage(stack == 0 ? "stk: cache miss" : "stk: cache hit");
+ 	if (stack == 0) {
+ 		/*
+ 		 * Request two guard pages below the stack and one above.  Ask
+@@ -217,9 +220,11 @@ stack_alloc_internal(void)
+ 		 * for these.
+ 		 */
+ 
++		boot_progress_stage("stk: kma enter");
+ 		kernel_memory_allocate(kernel_map, &stack,
+ 		    kernel_stack_size + ptoa(3), stack_addr_mask,
+ 		    flags, VM_KERN_MEMORY_STACK);
++		boot_progress_stage("stk: kma done");
+ 
+ 		/*
+ 		 * The stack address that comes back is the address of the lower
+@@ -228,6 +233,7 @@ stack_alloc_internal(void)
+ 
+ 		stack += ptoa(2);
+ 	}
++	boot_progress_stage("stk: ready");
+ 	return stack;
+ }
+ 
+diff --git a/osfmk/kern/thread.c b/osfmk/kern/thread.c
+index 25245be..c0a897c 100644
+--- a/osfmk/kern/thread.c
++++ b/osfmk/kern/thread.c
+@@ -97,6 +97,7 @@
+ 
+ #include <kern/kern_types.h>
+ #include <kern/kalloc.h>
++#include <kern/boot_progress.h>
+ #include <kern/cpu_data.h>
+ #include <kern/extmod_statistics.h>
+ #include <kern/ipc_mig.h>
+@@ -1904,11 +1905,13 @@ kernel_thread_create(
+ 	if (result != KERN_SUCCESS) {
+ 		return result;
+ 	}
++	boot_progress_stage("ktc: thread created");
+ 
+ 	task_unlock(task);
+ 	lck_mtx_unlock(&tasks_threads_lock);
+ 
+ 	stack_alloc(thread);
++	boot_progress_stage("ktc: stack attached");
+ 	assert(thread->kernel_stack != 0);
+ #if !defined(XNU_TARGET_OS_OSX)
+ 	if (priority > BASEPRI_KERNEL)
+diff --git a/osfmk/vm/vm_compressor_backing_store.c b/osfmk/vm/vm_compressor_backing_store.c
+index 96f36cc..44e41ff 100644
+--- a/osfmk/vm/vm_compressor_backing_store.c
++++ b/osfmk/vm/vm_compressor_backing_store.c
+@@ -36,6 +36,7 @@
+ #include <vm/vm_map_internal.h>
+ #include <vm/vm_log.h>
+ #include <vm/vm_page_internal.h>
++#include <kern/boot_progress.h>
+ 
+ #include <IOKit/IOHibernatePrivate.h>
+ #include <kern/counter.h>
+@@ -505,15 +506,18 @@ vm_swapout_create_threads(void)
+ 	thread = THREAD_NULL;
+ 
+ 	vm_log("creating swapfile creation thread\n");
++	boot_progress_stage("vm: before swapfile thread");
+ 	if (kernel_thread_create(vm_swapfile_create_thread_continue, NULL,
+ 	    BASEPRI_VM, &thread) != KERN_SUCCESS) {
+ 		panic("vm_swapfile_create_thread: create failed");
+ 	}
++	boot_progress_stage("vm: swapfile thread created");
+ 	thread_set_thread_name(thread, "VM_swapfile_create");
+ 	vm_swapfile_create_thread = thread;
+ 	thread = THREAD_NULL;
+ 
+ 	vm_log("creating swapfile GC thread\n");
++	boot_progress_stage("vm: naming gc thread");
+ 	if (kernel_thread_create(vm_swapfile_gc_thread_continue, NULL,
+ 	    BASEPRI_VM, &thread) != KERN_SUCCESS) {
+ 		panic("vm_swapfile_gc_thread: create failed");
+@@ -534,6 +538,7 @@ vm_swapout_create_threads(void)
+ 
+ 	vm_swapfile_gc_thread = thread;
+ 	thread = THREAD_NULL;
++	boot_progress_stage("vm: swap threads ready");
+ }
+ STARTUP(EARLY_BOOT, STARTUP_RANK_MIDDLE, vm_swapout_create_threads);
+ 
+diff --git a/osfmk/vm/vm_kern.c b/osfmk/vm/vm_kern.c
+index 34de1af..e2917aa 100644
+--- a/osfmk/vm/vm_kern.c
++++ b/osfmk/vm/vm_kern.c
+@@ -73,6 +73,7 @@
+ #include <vm/vm_map_lock_internal.h>
+ #include <vm/vm_object_internal.h>
+ #include <vm/vm_page_internal.h>
++#include <kern/boot_progress.h>
+ #include <vm/vm_compressor_xnu.h>
+ #include <vm/vm_pageout_xnu.h>
+ #include <vm/vm_init_xnu.h>
+@@ -953,6 +954,9 @@ kmem_alloc_guard_internal(
+ 	if (flags & KMA_NOSOFTLIMIT) {
+ 		vmk_flags.vmkf_no_soft_limit = true;
+ 	}
++	if (flags & KMA_KSTACK) {
++		boot_progress_stage("vmk: guard pages");
++	}
+ 	if ((flags & KMA_GUARD_FIRST) && !skip_guards) {
+ 		guard_left = vm_page_create_guard((flags & KMA_NOPAGEWAIT) == 0);
+ 		if (__improbable(guard_left == VM_PAGE_NULL)) {
+@@ -976,6 +980,9 @@ kmem_alloc_guard_internal(
+ 	}
+ 
+ 	if (!(flags & (KMA_VAONLY | KMA_PAGEABLE))) {
++		if (flags & KMA_KSTACK) {
++		boot_progress_stage("vmk: pages");
++	}
+ 		if (alloc_pages) {
+ 			kmr.kmr_return = alloc_pages(fill_size, flags,
+ 			    &wired_page_list);
+@@ -1032,6 +1039,9 @@ kmem_alloc_guard_internal(
+ 	}
+ 	kmem_apply_security_policy(map, flags, guard, &vmk_flags);
+ 
++	if (flags & KMA_KSTACK) {
++		boot_progress_stage("vmk: find space");
++	}
+ 	vm_map_ilk_lock(map);
+ 	kmr.kmr_return = kmem_find_space(map, map_size, mask, vmk_flags, &entry);
+ 	vm_map_ilk_unlock(map);
+@@ -1143,6 +1153,9 @@ kmem_alloc_guard_internal(
+ 	}
+ #endif /* CONFIG_KERNEL_TAGGING */
+ 	vmlp_api_end(KMEM_ALLOC_GUARD_INTERNAL, kmr.kmr_return);
++	if (flags & KMA_KSTACK) {
++		boot_progress_stage("vmk: populated");
++	}
+ 	return kmr;
+ 
+ out_error:
