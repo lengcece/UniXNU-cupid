@@ -17,6 +17,23 @@
 
 # UniXNU cupid — iOS 27 on the Xiaomi 12
 
+## 中文导读
+
+**目标**：在小米 12（`cupid`，高通 SM8450）上跑 **iOS 27.0.1（24A446）**，对 iOS 呈现为 **iPhone 16 Pro Max（iPhone17,2 / D94AP）**。
+
+**现在到哪一步**：CI 能产出真正的 `boot.img`，能刷进 `boot_b`、由引导程序启动；然后内核在约 **2 秒**时**整机硬死**（不是 panic）。死点在
+`STARTUP(EARLY_BOOT)` 的 `vm_swapout_create_threads()` 里创建第三个内核线程处，
+所有驱动（含 UFS）都还没被探测到。
+
+**重要背景**：到目前为止**没有任何小米 12 的 iOS 移植进过桌面**（iOS 16、17 也没有），
+没有成品可以照抄；同 SoC 唯一跑进 SpringBoard 的参考是一加 10 Pro（negroni，iOS 16 用户层）。
+
+**最需要的帮助**：`kernel_thread_create()` → `stack_alloc()` → `kernel_memory_allocate()`
+这条路径，在关中断、单核、Gunyah 虚拟化、4 KiB 页的情况下为什么会卡死。
+完整证据链见 [`notes/EARLY-BOOT-LOCKUP.md`](notes/EARLY-BOOT-LOCKUP.md)。
+
+**怎么参与**：开 Discussion 或 issue，中英文都行；只想复现构建的话不需要手机，CI 日志全公开。
+
 Bring-up of **iOS 27.0.1 (24A446, arm64e)** on the **Xiaomi 12** (`cupid`,
 Qualcomm **SM8450**), presented to iOS as an **iPhone 16 Pro Max**
 (`iPhone17,2`, `D94AP`).
