@@ -47,21 +47,15 @@ index 1111ccf..60e2123 100644
  }
  
 diff --git a/osfmk/kern/thread.c b/osfmk/kern/thread.c
-index 25245be..1c27b4e 100644
+index 25245be..f029c2e 100644
 --- a/osfmk/kern/thread.c
 +++ b/osfmk/kern/thread.c
-@@ -97,6 +97,7 @@
+@@ -97,6 +97,28 @@
  
  #include <kern/kern_types.h>
  #include <kern/kalloc.h>
 +#include <kern/boot_progress.h>
- #include <kern/cpu_data.h>
- #include <kern/extmod_statistics.h>
- #include <kern/ipc_mig.h>
-@@ -1889,6 +1890,27 @@ thread_create_aio_workq_waiting(
-  *	to execute in kernel context.
-  */
- kern_return_t
++
 +static char cupid_ktc_stage[40];
 +
 +static void
@@ -82,10 +76,9 @@ index 25245be..1c27b4e 100644
 +	*out = '\0';
 +	boot_progress_stage(cupid_ktc_stage);
 +}
-+
- kernel_thread_create(
- 	thread_continue_t       continuation,
- 	void                            *parameter,
+ #include <kern/cpu_data.h>
+ #include <kern/extmod_statistics.h>
+ #include <kern/ipc_mig.h>
 @@ -1899,16 +1921,20 @@ kernel_thread_create(
  	thread_t                        thread;
  	task_t                          task = kernel_task;
