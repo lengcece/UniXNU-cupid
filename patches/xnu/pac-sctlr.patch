@@ -1,8 +1,8 @@
 diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
-index 6690846..6b2e7f7 100644
+index ec136cc..d76d9a6 100644
 --- a/osfmk/arm/arm_init.c
 +++ b/osfmk/arm/arm_init.c
-@@ -375,6 +375,22 @@ arm_init(
+@@ -376,6 +376,22 @@ arm_init(
  	BootCpuData.jop_key = ml_default_jop_pid();
  #endif /* defined(HAS_APPLE_PAC) */
  
@@ -23,5 +23,5 @@ index 6690846..6b2e7f7 100644
 +	}
 +
  	PE_init_platform(FALSE, args); /* Get platform expert set up */
+ 	boot_progress_init();
  
- #if __arm64__
