@@ -1,14 +1,19 @@
-> [!WARNING]
-> **Work in progress — this port does not boot yet.**
+> [!IMPORTANT]
+> **Work in progress — the kernel hard-locks ~2 s into boot.**
 >
-> iOS 27 on the Xiaomi 12 (`cupid`, SM8450) is under active development. The
-> kernel now reaches BSD init; SM8450 UFS storage and the root volume are the
-> active milestone. Build failures, boot loops and kernel panics are expected
-> while the port is unfinished.
+> iOS 27.0.1 (24A446) on the Xiaomi 12 (`cupid`, SM8450) is under active
+> development by a very small team. **No cupid port has reached SpringBoard on
+> any iOS version yet**, so there is no finished build to copy from.
 >
-> **Please do not open issues about build errors, boot loops or kernel panics
-> until this notice is removed.** The issue tracker is closed to those reports;
-> progress is tracked in `STATE.md`, `NEXT.md` and the build notes.
+> Current state (2026-12-12): CI produces a real `boot.img`; it flashes to
+> `boot_b`, the bootloader starts it, and the kernel then stops dead at ~2 s
+> inside `STARTUP(EARLY_BOOT) vm_swapout_create_threads()`, while creating the
+> third early kernel thread — before any IOKit driver (including UFS) is probed.
+> `notes/EARLY-BOOT-LOCKUP.md` records the full evidence trail.
+>
+> **Contributions welcome** — see [How to help](#how-to-help). Build failures
+> and panics are expected; please attach the boot-progress reading instead of a
+> bare "it does not boot".
 
 # UniXNU cupid — iOS 27 on the Xiaomi 12
 
@@ -107,15 +112,44 @@ image build and still needs the platform seed and Data seed.
 | Area | State |
 | --- | --- |
 | Configuration, CPU/interrupts | `implemented` (host) |
-| Kernel build + prelink | CI job; iOS 27 prelink with the retargeted fixture (**36 stubs / 17 missing**); kernel reaches BSD init |
+| Boot image + flashing | `hardware-verified`: CI `boot.img` padded to 201326592 B with the stock AVB footer, flashed to `boot_b` with `--set-active=b`; ABL rolls back to `boot_a` when the boot fails |
+| Progress page + watchdog | `hardware-verified`: on-screen stage history, console mirror and UFS counters. Setting `boot-progress=2` proved the "reboot loop" was this page's own 120 s watchdog, not a kernel panic |
+| Early kernel (before IOKit) | **hard lockup at t≈2 s** inside `vm_swapout_create_threads()`; see `notes/EARLY-BOOT-LOCKUP.md` |
+| Kernel build + prelink | CI job; iOS 27 prelink with the retargeted fixture (**36 stubs / 17 missing**) |
 | Storage / root | `planned`: SM8450 UFS block driver + iOS 27 userdata image (`notes/ROOT-UFS.md`, `.github/workflows/userdata.yml`) |
 | Firmware, storage, display, input, GPU, network, audio, power | `planned` |
 
-Device-side work is blocked on the phone: the build host has no `adb`,
-`fastboot` or USB bus. The first device gates are the arm64e PAC requirement
-checks from <https://unixnu.com/porting/arm64e> (PAuth keys writable at EL1, PAC
-instructions not trapped, native 4 KiB stage 1).
+Device-side work now runs on real hardware: a Xiaomi 12 test unit (broken volume rocker, so fastboot is entered from `adb reboot bootloader`), real `boot.img` builds flashed to `boot_b`, and a boot-progress page that survives the lockup. The arm64e PAC gates from <https://unixnu.com/porting/arm64e> (PAuth keys writable at EL1, PAC instructions not trapped, native 4 KiB stage 1) pass.
 
+## How to help
+
+The blocker is narrow and instrumented. A few hours from the right person can
+save weeks:
+
+1. **Early-boot deadlock.** `vm_swapout_create_threads()`
+   (`osfmk/vm/vm_compressor_backing_store.c`) prints
+   `vm: creating swapfile creation thread` and never reaches the next line, on a
+   single CPU with interrupts off, in `kernel_thread_create()` →
+   `stack_alloc()` → `kernel_memory_allocate()`. If you have debugged that path
+   on a non-Apple arm64 platform (Gunyah hypervisor, 4 KiB pages, third thread
+   of the boot), open a discussion.
+2. **A working SM8450 reference.** [pawlickerr/UniXNU-negroni](https://github.com/pawlickerr/UniXNU-negroni)
+   (OnePlus 10 Pro, same SM8450) reaches SpringBoard with the iOS 16 userland on
+   `xnu-8796`. Its early boot clears the same startup entry, which means the
+   difference is in this repository's 12377-source + 24A446-prelink hybrid.
+   Diffing the two early-boot paths is the fastest route we know of.
+3. **24A446 prelink.** The retargeted fixture still carries 36 stubs / 17
+   missing; help from anyone who has retargeted a fileset fixture before.
+4. **Display and touch.** `NativeDisplay` for `l3_42_02_0a` (DSC command mode)
+   and the FTS SPI panel are unported. A working SM8450 panel driver would be
+   directly reusable.
+
+Not useful: build-error reports (the CI logs are public), or "does it boot yet".
+Useful: source-level reasoning about the early-boot lockup, or a second device
+to test on.
+
+中文交流可以直接开 Discussion，或者在 issue 里用中文写；项目进度会持续更新到
+`notes/EARLY-BOOT-LOCKUP.md` 和 `porting.toml`。
 ## Documentation
 
 - [Porting](https://unixnu.com/porting/) · [arm64e profiles](https://unixnu.com/porting/arm64e)
