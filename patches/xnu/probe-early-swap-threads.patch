@@ -47,7 +47,7 @@ index 1111ccf..60e2123 100644
  }
  
 diff --git a/osfmk/kern/thread.c b/osfmk/kern/thread.c
-index 25245be..c0a897c 100644
+index 25245be..1c27b4e 100644
 --- a/osfmk/kern/thread.c
 +++ b/osfmk/kern/thread.c
 @@ -97,6 +97,7 @@
@@ -58,7 +58,42 @@ index 25245be..c0a897c 100644
  #include <kern/cpu_data.h>
  #include <kern/extmod_statistics.h>
  #include <kern/ipc_mig.h>
-@@ -1904,11 +1905,13 @@ kernel_thread_create(
+@@ -1889,6 +1890,27 @@ thread_create_aio_workq_waiting(
+  *	to execute in kernel context.
+  */
+ kern_return_t
++static char cupid_ktc_stage[40];
++
++static void
++cupid_ktc_stage_set(
++	const char *prefix,
++	uintptr_t value)
++{
++	char *out = cupid_ktc_stage;
++	int shift;
++
++	while (*prefix != '\0') {
++		*out++ = *prefix++;
++	}
++	for (shift = (int)(sizeof(uintptr_t) * 8) - 4; shift >= 0; shift -= 4) {
++		int digit = (int)((value >> shift) & 0xf);
++		*out++ = (char)(digit < 10 ? '0' + digit : 'a' + digit - 10);
++	}
++	*out = '\0';
++	boot_progress_stage(cupid_ktc_stage);
++}
++
+ kernel_thread_create(
+ 	thread_continue_t       continuation,
+ 	void                            *parameter,
+@@ -1899,16 +1921,20 @@ kernel_thread_create(
+ 	thread_t                        thread;
+ 	task_t                          task = kernel_task;
+ 
++	cupid_ktc_stage_set("ktc: c=", (uintptr_t)continuation);
++
+ 	result = thread_create_internal(task, priority, continuation, parameter,
+ 	    TH_OPTION_NONE, &thread);
  	if (result != KERN_SUCCESS) {
  		return result;
  	}
@@ -112,7 +147,7 @@ index 96f36cc..44e41ff 100644
  STARTUP(EARLY_BOOT, STARTUP_RANK_MIDDLE, vm_swapout_create_threads);
  
 diff --git a/osfmk/vm/vm_kern.c b/osfmk/vm/vm_kern.c
-index 34de1af..e2917aa 100644
+index 34de1af..56ba9a6 100644
 --- a/osfmk/vm/vm_kern.c
 +++ b/osfmk/vm/vm_kern.c
 @@ -73,6 +73,7 @@
@@ -138,8 +173,8 @@ index 34de1af..e2917aa 100644
  
  	if (!(flags & (KMA_VAONLY | KMA_PAGEABLE))) {
 +		if (flags & KMA_KSTACK) {
-+		boot_progress_stage("vmk: pages");
-+	}
++			boot_progress_stage("vmk: pages");
++		}
  		if (alloc_pages) {
  			kmr.kmr_return = alloc_pages(fill_size, flags,
  			    &wired_page_list);
