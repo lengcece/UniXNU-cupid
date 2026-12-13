@@ -1,5 +1,5 @@
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
-index 0554aa8..4284445 100644
+index 0554aa8..11138f6 100644
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
 @@ -26,6 +26,7 @@
@@ -27,7 +27,7 @@ index 0554aa8..4284445 100644
 +					uint32_t words[5] = { 0 };
 +
 +					(void)copyin((user_addr_t)(pc - 16), (char *)words, sizeof(words));
-+					printf("cupid-pac brk=%04x key=%s pc=%llx x16=%llx lr=%llx sp=%llx\n",
++					printf("cupid-pac brk=%04x key=%s pc=%llx x16=%llx x17=%llx lr=%llx sp=%llx\n",
 +					    brk_label,
 +					    ptrauth_key_to_string((ptrauth_key)(brk_label - PTRAUTH_TRAP_START)),
 +					    pc, x16, lr, sp);
@@ -129,10 +129,10 @@ index 0554aa8..4284445 100644
 +		dj = (int)t->disable_user_jop;
 +#endif /* HAS_APPLE_PAC */
 +
-+		panic("cupid pacfail key=%d esr=%llx pc=%llx ins=%08x x16=%llx lr=%llx sp=%llx psr=%x fpac=%d sctlr=%llx en=%llx slide=%llx jp=%llx dj=%d td=%d",
++		panic("cupid pacfail key=%d esr=%llx pc=%llx ins=%08x x16=%llx x17=%llx lr=%llx sp=%llx psr=%x fpac=%d sctlr=%llx en=%llx slide=%llx jp=%llx dj=%d td=%d",
 +		    (int)(esr & 0x3), esr,
 +		    get_saved_state_pc(state), instr,
-+		    saved_state64(state)->x[16], saved_state64(state)->lr,
++		    saved_state64(state)->x[16], saved_state64(state)->x[17], saved_state64(state)->lr,
 +		    get_saved_state_sp(state), (unsigned)get_saved_state_cpsr(state),
 +		    gARM_FEAT_FPAC, sctlr, sctlr & 0xC8002000ULL,
 +		    (uint64_t)vm_kernel_slide,
