@@ -1,0 +1,24 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 2467b24..440f526 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -1015,10 +1015,15 @@ get_teamid_for_shared_region(struct image_params *imgp)
+ static inline bool
+ arm64_cpusubtype_uses_ptrauth(cpu_subtype_t cpusubtype)
+ {
+-	int ptrauth_abi_version = (int)CPU_SUBTYPE_ARM64_PTR_AUTH_VERSION(cpusubtype);
+-	return (cpusubtype & ~CPU_SUBTYPE_MASK) == CPU_SUBTYPE_ARM64E &&
+-	       (ptrauth_abi_version >= CPU_SUBTYPE_ARM64_PTR_AUTHV0_VERSION &&
+-	       ptrauth_abi_version <= CPU_SUBTYPE_ARM64_PTR_AUTH_MAX_PREFERRED_VERSION);
++	/*
++	 * cupid: the iOS 27 arm64e slices carry a newer ptrauth ABI version than
++	 * this xnu-12377 source knows (its iOS build accepts V0 only), so every
++	 * arm64e binary was marked IMGPF_NOJOP. dyld then left the shared-cache
++	 * auth pointers unsigned and the first autda in launchd trapped. Every
++	 * ARM64E slice uses pointer authentication; the ABI version only picks
++	 * compatibility rules, so it is not a reason to run with JOP disabled.
++	 */
++	return (cpusubtype & ~CPU_SUBTYPE_MASK) == CPU_SUBTYPE_ARM64E;
+ }
+ 
+ #endif /* __has_feature(ptrauth_calls) */
