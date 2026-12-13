@@ -420,12 +420,13 @@ jobs:
         working-directory: UniXNU
         run: |
           df -h /
-          for d in out/cupid/*/*/tree/build/xnu/fileset-reference/lto-*; do
-            [ -d "$d" ] || continue
-            echo "== $d"
-            ls -la "$d" | head -20
-            if [ -f "$d/lto-build.log" ]; then tail -120 "$d/lto-build.log"; fi
-          done
+          NEWEST=$(ls -t out/cupid/*/*/tree/build/xnu/fileset-reference/lto-*/lto-build.log 2>/dev/null | head -1)
+          echo "newest log: $NEWEST"
+          if [ -n "$NEWEST" ]; then
+            echo "== first errors"
+            grep -n -m 5 -B 4 -A 10 "error:" "$NEWEST" || true
+            cp "$NEWEST" out/cupid/ios-27.0.1-24A446/cupid_ios27/logs/lto-build-newest.log || true
+          fi
           LOG=$(find out/cupid -name archive-06-build-fileset-release-reference.log | head -1)
           if [ -n "$LOG" ]; then echo "== $LOG"; cat "$LOG"; fi
 
