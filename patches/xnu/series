@@ -16,3 +16,4 @@ diag-gate-caller.patch
 probe-early-swap-threads.patch
 pac-probe.patch
 pac-sctlr.patch
+pac-subtype.patch
