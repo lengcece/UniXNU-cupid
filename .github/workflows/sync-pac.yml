@@ -1,0 +1,29 @@
+name: sync pac patches
+
+on:
+  push:
+    paths:
+      - .github/workflows/sync-pac.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch upstream arm64e PAC patches
+        run: |
+          set -euo pipefail
+          base=https://raw.githubusercontent.com/UniXNU/UniXNU/main/patches/xnu-12377
+          mkdir -p patches/xnu
+          curl -fsSL -o patches/xnu/native-pac-keys.patch "$base/native-pac-keys.patch"
+          curl -fsSL -o patches/xnu/native-pac-arm64-user-jop.patch "$base/native-pac-arm64-user-jop.patch"
+          printf '%s\n' '*.patch text eol=lf' > .gitattributes
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add -A
+          git commit -m "sync upstream arm64e PAC patches" || exit 0
+          git push
