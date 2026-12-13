@@ -1,5 +1,5 @@
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
-index 0554aa8..84995d4 100644
+index 0554aa8..4a77fc1 100644
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
 @@ -26,6 +26,7 @@
@@ -37,11 +37,12 @@ index 0554aa8..84995d4 100644
  			}
  #endif /* __has_feature(ptrauth_calls) */
  		}
-@@ -1616,6 +1637,30 @@ extern int gARM_FEAT_FPAC;
+@@ -1616,6 +1637,31 @@ extern int gARM_FEAT_FPAC;
  extern int gARM_FEAT_FPACCOMBINE;
  extern int gARM_FEAT_PAuth2;
  
 +extern int gARM_FEAT_PAuth;
++extern vm_offset_t vm_kernel_slide;
 +
 +/*
 + * cupid PAC probe: dump the faulting context of every EL0 ptrauth failure on the
@@ -68,7 +69,7 @@ index 0554aa8..84995d4 100644
  /**
   * Determines whether a fault address taken at EL0 contains a PAC error code
   * corresponding to the specified kind of ptrauth key.
-@@ -1713,6 +1758,7 @@ handle_pc_align(arm_saved_state_t *ss)
+@@ -1713,6 +1759,7 @@ handle_pc_align(arm_saved_state_t *ss)
  	uint64_t pc = get_saved_state_pc(ss);
  	if (user_fault_matches_pac_error_code(pc, pc, false)) {
  		exc |= EXC_PTRAUTH_BIT;
@@ -76,7 +77,7 @@ index 0554aa8..84995d4 100644
  	}
  #endif /* __has_feature(ptrauth_calls) */
  
-@@ -1738,6 +1784,7 @@ handle_sp_align(arm_saved_state_t *ss)
+@@ -1738,6 +1785,7 @@ handle_sp_align(arm_saved_state_t *ss)
  #if __has_feature(ptrauth_calls)
  	if (user_fault_matches_pac_error_code(get_saved_state_sp(ss), get_saved_state_pc(ss), true)) {
  		exc |= EXC_PTRAUTH_BIT;
@@ -84,7 +85,7 @@ index 0554aa8..84995d4 100644
  	}
  #endif /* __has_feature(ptrauth_calls) */
  
-@@ -2076,6 +2123,7 @@ handle_user_abort(arm_saved_state_t *state, uint64_t esr, vm_offset_t fault_addr
+@@ -2076,6 +2124,7 @@ handle_user_abort(arm_saved_state_t *state, uint64_t esr, vm_offset_t fault_addr
  	bool is_data_abort = (ESR_EC(esr) == ESR_EC_DABORT_EL0);
  	if (user_fault_matches_pac_error_code(fault_addr, get_saved_state_pc(state), is_data_abort)) {
  		exc |= EXC_PTRAUTH_BIT;
@@ -92,7 +93,7 @@ index 0554aa8..84995d4 100644
  	}
  #endif /* __has_feature(ptrauth_calls) */
  
-@@ -2821,6 +2869,8 @@ handle_msr_trap(arm_saved_state_t *state, uint64_t esr)
+@@ -2821,6 +2870,8 @@ handle_msr_trap(arm_saved_state_t *state, uint64_t esr)
  	COPYIN(get_saved_state_pc(state), (char *)&instr, sizeof(instr));
  	codes[1] = instr;
  
@@ -101,7 +102,7 @@ index 0554aa8..84995d4 100644
  	exception_triage(exception, codes, numcodes);
  	__builtin_unreachable();
  }
-@@ -2922,6 +2972,18 @@ handle_pac_fail(arm_saved_state_t *state, uint64_t esr)
+@@ -2922,6 +2973,28 @@ handle_pac_fail(arm_saved_state_t *state, uint64_t esr)
  		panic_with_thread_kernel_state(msg, state);
  	}
  
@@ -110,12 +111,22 @@ index 0554aa8..84995d4 100644
 +	 * and ordinary printf from this context is lost in the console buffer. Panic
 +	 * here instead: the panic path writes straight to the progress page.
 +	 */
-+	panic("cupid pacfail key=%d esr=%llx pc=%llx ins=%08x x16=%llx lr=%llx sp=%llx psr=%x fpac=%d",
-+	    (int)(esr & 0x3), esr,
-+	    get_saved_state_pc(state), instr,
-+	    saved_state64(state)->x[16], saved_state64(state)->x[30],
-+	    get_saved_state_sp(state), (unsigned)get_saved_state_cpsr(state),
-+	    gARM_FEAT_FPAC);
++	{
++		uint64_t sctlr = (uint64_t)__builtin_arm_rsr64("SCTLR_EL1");
++		uint64_t kia = (uint64_t)__builtin_arm_rsr64("APIAKEYLO_EL1");
++		uint64_t kib = (uint64_t)__builtin_arm_rsr64("APIBKEYLO_EL1");
++		uint64_t kda = (uint64_t)__builtin_arm_rsr64("APDAKEYLO_EL1");
++		uint64_t kdb = (uint64_t)__builtin_arm_rsr64("APDBKEYLO_EL1");
++		uint64_t kga = (uint64_t)__builtin_arm_rsr64("APGAKEYLO_EL1");
++
++		panic("cupid pacfail key=%d esr=%llx pc=%llx ins=%08x x16=%llx lr=%llx sp=%llx psr=%x fpac=%d sctlr=%llx en=%llx kia=%llx kib=%llx kda=%llx kdb=%llx kga=%llx slide=%llx",
++		    (int)(esr & 0x3), esr,
++		    get_saved_state_pc(state), instr,
++		    saved_state64(state)->x[16], saved_state64(state)->x[30],
++		    get_saved_state_sp(state), (unsigned)get_saved_state_cpsr(state),
++		    gARM_FEAT_FPAC, sctlr, sctlr & 0xC8002000ULL,
++		    kia, kib, kda, kdb, kga, (uint64_t)vm_kernel_slide);
++	}
 +
  	codes[1] = instr;
  
