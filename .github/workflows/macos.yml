@@ -415,6 +415,15 @@ jobs:
         working-directory: UniXNU
         run: ./unixnu build kernel -D ../device --data-ramdisk build/cupid-data.dbr
 
+      - name: Verify the kernel text is 4-byte coherent
+        if: success()
+        working-directory: UniXNU
+        run: |
+          NATIVE=$(ls out/cupid/*/*/tree/build/xnu/ios-obj/*/mach.*.noctf 2>/dev/null | head -1)
+          echo "native kernel: ${NATIVE:-not found}"
+          KERNEL=$(ls out/cupid/*/*/kernel/kernel.macho 2>/dev/null | head -1)
+          if [ -z "$KERNEL" ]; then echo "no kernel.macho"; exit 1; fi
+          python3 ../device/scripts/verify-kernel-image.py --native "$NATIVE" "$KERNEL"
       - name: Show the reference build log
         if: failure()
         working-directory: UniXNU
