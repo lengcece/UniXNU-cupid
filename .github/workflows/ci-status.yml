@@ -18,6 +18,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: |
           set -euo pipefail
           curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
@@ -28,6 +29,7 @@ jobs:
           d = json.load(open('/tmp/arts.json'))
           print(json.dumps({
               'run_id': os.environ['RUN_ID'],
+              'conclusion': os.environ.get('CONCLUSION'),
               'updated': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
               'artifacts': [
                   {'name': a['name'], 'size': a['size_in_bytes'], 'id': a['id'], 'expired': a['expired']}
@@ -35,8 +37,16 @@ jobs:
               ],
           }, indent=2))
           PY
+          if [ "$CONCLUSION" = "failure" ]; then
+            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/runs/$RUN_ID/logs" \
+              -o /tmp/logs.zip || true
+            if unzip -o -q /tmp/logs.zip -d /tmp/logs 2>/dev/null; then
+              tail -n 200 "$(ls -S /tmp/logs/*/*.txt | head -1)" > ci-log-tail.txt || true
+            fi
+          fi
           git config user.name github-actions
           git config user.email actions@github.com
-          git add ci-status.json
-          git commit -m "ci status for run $RUN_ID" || exit 0
+          git add -A ci-status.json ci-log-tail.txt 2>/dev/null || git add -A
+          git commit -m "ci status for run $RUN_ID ($CONCLUSION)" || exit 0
           git push
