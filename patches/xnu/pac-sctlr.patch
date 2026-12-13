@@ -1,10 +1,10 @@
 diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
-index d76d9a6..aa5441a 100644
+index ec136cc..1532bb3 100644
 --- a/osfmk/arm/arm_init.c
 +++ b/osfmk/arm/arm_init.c
-@@ -392,6 +392,23 @@ arm_init(
- 		}
- 	}
+@@ -376,6 +376,23 @@ arm_init(
+ 	BootCpuData.jop_key = ml_default_jop_pid();
+ #endif /* defined(HAS_APPLE_PAC) */
  
 +	/*
 +	 * cupid: this kernel is built as arm64, so __arm64e__ is never defined,
