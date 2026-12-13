@@ -1,0 +1,42 @@
+name: ci status
+
+on:
+  workflow_run:
+    workflows: ["macOS kernel build"]
+    types: [completed]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record the finished run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts" \
+            -o /tmp/arts.json
+          python3 - <<'PY' > ci-status.json
+          import json, os, time
+          d = json.load(open('/tmp/arts.json'))
+          print(json.dumps({
+              'run_id': os.environ['RUN_ID'],
+              'updated': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+              'artifacts': [
+                  {'name': a['name'], 'size': a['size_in_bytes'], 'id': a['id'], 'expired': a['expired']}
+                  for a in d.get('artifacts', [])
+              ],
+          }, indent=2))
+          PY
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add ci-status.json
+          git commit -m "ci status for run $RUN_ID" || exit 0
+          git push
