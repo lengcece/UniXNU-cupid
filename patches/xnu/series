@@ -14,6 +14,7 @@ ufs-read.patch
 diag-sysctl-oid.patch
 diag-gate-caller.patch
 probe-early-swap-threads.patch
-pac-probe.patch
+native-pac-keys.patch
+native-pac-arm64-user-jop.patch
 pac-sctlr.patch
 pac-subtype.patch
