@@ -415,6 +415,20 @@ jobs:
         working-directory: UniXNU
         run: ./unixnu build kernel -D ../device --data-ramdisk build/cupid-data.dbr
 
+      - name: Show the reference build log
+        if: failure()
+        working-directory: UniXNU
+        run: |
+          df -h /
+          for d in out/cupid/*/*/tree/build/xnu/fileset-reference/lto-*; do
+            [ -d "$d" ] || continue
+            echo "== $d"
+            ls -la "$d" | head -20
+            if [ -f "$d/lto-build.log" ]; then tail -120 "$d/lto-build.log"; fi
+          done
+          LOG=$(find out/cupid -name archive-06-build-fileset-release-reference.log | head -1)
+          if [ -n "$LOG" ]; then echo "== $LOG"; cat "$LOG"; fi
+
       - name: Prelink mapping summary
         if: always()
         working-directory: UniXNU
