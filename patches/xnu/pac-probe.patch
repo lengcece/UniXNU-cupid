@@ -1,5 +1,5 @@
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
-index 0554aa8..4a77fc1 100644
+index 0554aa8..6252c35 100644
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
 @@ -26,6 +26,7 @@
@@ -102,7 +102,7 @@ index 0554aa8..4a77fc1 100644
  	exception_triage(exception, codes, numcodes);
  	__builtin_unreachable();
  }
-@@ -2922,6 +2973,28 @@ handle_pac_fail(arm_saved_state_t *state, uint64_t esr)
+@@ -2922,6 +2973,43 @@ handle_pac_fail(arm_saved_state_t *state, uint64_t esr)
  		panic_with_thread_kernel_state(msg, state);
  	}
  
@@ -113,19 +113,34 @@ index 0554aa8..4a77fc1 100644
 +	 */
 +	{
 +		uint64_t sctlr = (uint64_t)__builtin_arm_rsr64("SCTLR_EL1");
-+		uint64_t kia = (uint64_t)__builtin_arm_rsr64("APIAKEYLO_EL1");
-+		uint64_t kib = (uint64_t)__builtin_arm_rsr64("APIBKEYLO_EL1");
-+		uint64_t kda = (uint64_t)__builtin_arm_rsr64("APDAKEYLO_EL1");
-+		uint64_t kdb = (uint64_t)__builtin_arm_rsr64("APDBKEYLO_EL1");
-+		uint64_t kga = (uint64_t)__builtin_arm_rsr64("APGAKEYLO_EL1");
++		proc_t p = current_proc();
++		task_t t = current_task();
++		thread_t th = current_thread();
++		unsigned long long jop = 0;
++		int dj = -1;
 +
-+		panic("cupid pacfail key=%d esr=%llx pc=%llx ins=%08x x16=%llx lr=%llx sp=%llx psr=%x fpac=%d sctlr=%llx en=%llx kia=%llx kib=%llx kda=%llx kdb=%llx kga=%llx slide=%llx",
++		/*
++		 * ct/cs: the Mach-O type/subtype the process was exec'd as.
++		 * jp/dj/td: task jop_pid, task disable_user_jop and the
++		 * per-thread ARM_MACHINE_THREAD_DISABLE_USER_JOP flag. A non-arm64e
++		 * classification clears the ptrauth bit, makes pmap->disable_jop
++		 * true, and makes dyld emit unsigned pointers.
++		 */
++#if HAS_APPLE_PAC
++		jop = (unsigned long long)t->jop_pid;
++		dj = (int)t->disable_user_jop;
++#endif /* HAS_APPLE_PAC */
++
++		panic("cupid pacfail key=%d esr=%llx pc=%llx ins=%08x x16=%llx lr=%llx sp=%llx psr=%x fpac=%d sctlr=%llx en=%llx slide=%llx ct=%x cs=%x jp=%llx dj=%d td=%d",
 +		    (int)(esr & 0x3), esr,
 +		    get_saved_state_pc(state), instr,
 +		    saved_state64(state)->x[16], saved_state64(state)->x[30],
 +		    get_saved_state_sp(state), (unsigned)get_saved_state_cpsr(state),
 +		    gARM_FEAT_FPAC, sctlr, sctlr & 0xC8002000ULL,
-+		    kia, kib, kda, kdb, kga, (uint64_t)vm_kernel_slide);
++		    (uint64_t)vm_kernel_slide,
++		    (unsigned)(uint32_t)p->p_cputype, (unsigned)(uint32_t)p->p_cpusubtype,
++		    jop, dj,
++		    (int)((th->machine.arm_machine_flags & 1U) != 0));
 +	}
 +
  	codes[1] = instr;
