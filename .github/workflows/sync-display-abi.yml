@@ -1,0 +1,49 @@
+name: sync display ABI fixture
+
+# The cupid IOMobileFramebufferLegacy ABI fixture is produced by obaosp's port and
+# published in its repo. Fetch it here and pin the hash, so the display work has the
+# 379 reviewed slots in-tree without dragging a 12 GiB IPSW through CI.
+
+on:
+  push:
+    paths: ['.github/workflows/sync-display-abi.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the reviewed fixture
+        run: |
+          set -euo pipefail
+          mkdir -p scripts/display
+          url=https://raw.githubusercontent.com/obaosp/UniXNU-cupid/main/scripts/legacy-display-cupid-24A446.json
+          curl -fsSL "$url" -o scripts/display/legacy-display-cupid-24A446.json
+          want=c01a3529043dab3964c64ff0c9be22b89753f6acabc8e2a3349dabf343f52270
+          got=$(sha256sum scripts/display/legacy-display-cupid-24A446.json | cut -d' ' -f1)
+          echo "sha256 $got"
+          if [ "$got" != "$want" ]; then
+            echo "::error::fixture hash mismatch: expected $want"
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json
+          d = json.load(open('scripts/display/legacy-display-cupid-24A446.json'))
+          print('vtable', d['vtable'], 'slots', len(d['slots']),
+                'instance', d['instance_size'], 'names', len(d['names']))
+          assert len(d['slots']) == 379 and d['vtable'] == '0xfffffff0082d1ff0'
+          assert d['kernelcache_sha256'].startswith('fa07057b')
+          PY
+
+      - name: Commit
+        run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add scripts/display/legacy-display-cupid-24A446.json
+          git diff --cached --quiet || git commit -m "display: sync the cupid 24A446 ABI fixture"
+          git push
