@@ -3,29 +3,40 @@
 Goal: drive the panel from the kernel before any user space runs, by owning a subclass of the
 original `IOMobileFramebufferLegacy` instead of reimplementing it.
 
-## What is here
+## Pipeline
 
-- `legacy-display-cupid-24A446.json` — the reviewed iOS 27.0.1 (24A446) ABI for this device.
-  Synced from `obaosp/UniXNU-cupid` by `sync-display-abi.yml`, hash `c01a3529…`, and the workflow
-  refuses anything else. 379 slots with their ptrauth diversities, 211 resolved method names, 13
-  prototypes, 10 instruction checks.
-- `derive-cupid-bindings.py` — produces `build/cupid-legacy-display/OriginalLegacyFramebufferABI.h`.
-  It does not reimplement the vtable binder; it takes the head of the pinned UniXNU-sheng builder
-  (sha256 `3a41ddc6…`) and repoints it at our fixture.
+Three stages, each generated from the one before, all run by `display-bindings.yml` on every change
+to this directory:
 
 ```
-python3 scripts/display/derive-cupid-bindings.py
+legacy-display-cupid-24A446.json          reviewed ABI: 379 slots with their diversities
+        |  derive-cupid-bindings.py
+OriginalLegacyFramebufferABI.h            211 declared slots, 198 of them renamed
+        |  gen-cupid-driver.py
+OriginalLegacyFramebufferABI.cpp          192 opaque definitions (198 minus 6 pure leaves)
+NativeLegacyDisplay.h/.cpp                owned subclass, 13 behaviour slots + lifecycle
 ```
 
-Output, verified locally: 211 virtual slots (`379 − 168` inherited from `IOService`), 198
-`#define opaque<slot>` renames, six leaves, `static_assert(sizeof(IOMobileFramebufferLegacy)==0x1dd8)`.
+The job asserts 211 / 198 / 192, `sizeof(IOMobileFramebufferLegacy)==0x1dd8`, and that no pure
+marker leaked into a definition. A failure there means the fixture and the binder disagree, which is
+exactly when a silent black screen would otherwise be the first symptom.
 
-## Why the head, not the whole script
+## Why the generator is derived, not copied
 
-That builder is 62 KB and only its first third emits the bindings. The rest assembles sheng's whole
-machine: `kits/sheng/*` probes, USB and XHCI ABI fixtures, `build-sheng-source-drivers.py`. None of
-that exists here and none of it is display. Taking the head keeps one source of truth for the
-discriminator maths while staying independent of sheng's board.
+`derive-cupid-bindings.py` does not reimplement the vtable binder. It takes the head of the pinned
+UniXNU-sheng builder (sha256 `3a41ddc6…`) and repoints it at our fixture. That builder is 62 KB and
+only its first third emits bindings; the rest assembles sheng's whole machine (`kits/sheng/*`,
+USB/XHCI ABI, `build-sheng-source-drivers.py`), which does not exist here and is not display. The
+sheng repo publishes only `scripts/`, `package/` and `assets/` -- `kits/` is an empty placeholder, so
+the driver body (`NativeLegacyDisplay.cpp`) and `build-arm-driver.py` are **not** obtainable. The
+subclass is ours to write; only the ABI is borrowed.
+
+## What verification buys
+
+Every rename is checked against clang's `ptrauth_string_discriminator`: the name we emit for a slot
+is only accepted if it hashes to that slot's original diversity. So the 198 names are not guesses --
+they are names the compiler will sign with the discriminator the original callers authenticate.
+That is what lets a mis-numbered slot fail at build time rather than on a black panel.
 
 ## The three cupid values
 
@@ -33,12 +44,14 @@ discriminator maths while staying independent of sheng's board.
 - display-kext text range `0xfffffff00a1778f0..0xfffffff00a19ab20` (replaces sheng's iPad range)
 - inherited slot count 168
 
-## Still to do
+## Order of work
 
-1. `drivers/NativeLegacyDisplay/` — the owned subclass implementing the 13 prototypes.
-2. Compile it with `scripts/build-arm-driver.py` and parse the resulting Mach-O the way the sheng
-   builder does: every one of the 211 entries must be signed with IA, address diversity, and the
-   original slot's own discriminator. This check is the whole point — it catches a mis-numbered
-   slot at build time instead of as a blank panel.
-3. `GopFramebuffer` wiring plus `CONFIG_XNU_NATIVE_LEGACY_DISPLAY` and the `offline-legacy-*` knobs.
-4. Swap the iPad display-kext range for the one above in the prelink map.
+1. ~~ABI fixture, binder, skeleton~~ -- done, generated in CI.
+2. Compile the skeleton with the arm driver builder and parse the resulting Mach-O: all 211 entries
+   must be signed with IA, address diversity, and the original slot's own discriminator.
+3. Fill the behaviour slots in boot order: `start()` and `installBootDimensions` (solid colour and
+   backlight), then the swap queue, then what WindowServer needs.
+4. `GopFramebuffer` wiring plus `CONFIG_XNU_NATIVE_LEGACY_DISPLAY` and the `offline-legacy-*` knobs.
+5. Swap the iPad display-kext range for the one above in the prelink map.
+
+The probe comes before the driver. Without it a black screen is back to guessing from photographs.
