@@ -1,0 +1,57 @@
+name: display bindings
+
+# The display path is generated from the ABI fixture, so its correctness is a property of the scripts.
+# This job regenerates both stages from the checked-in fixture on every change and fails on any
+# structural surprise -- a slot that moved, a rename whose discriminator no longer matches, a
+# definition that went missing. It never touches the boot image pipeline.
+
+on:
+  push:
+    paths:
+      - 'scripts/display/**'
+      - '.github/workflows/display-bindings.yml'
+  workflow_dispatch:
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Derive the ABI header from the fixture
+        run: python3 scripts/display/derive-cupid-bindings.py
+
+      - name: Generate the slot stubs and the owned subclass
+        run: python3 scripts/display/gen-cupid-driver.py
+
+      - name: Check the structure
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          out = Path('build/cupid-legacy-display')
+          head = (out / 'OriginalLegacyFramebufferABI.h').read_text()
+          abi = (out / 'OriginalLegacyFramebufferABI.cpp').read_text()
+          drv = (out / 'NativeLegacyDisplay.cpp').read_text()
+          slots = len(re.findall(r'^ virtual ', head, re.M))
+          renames = len(re.findall(r'^#define opaque\d+ ', head, re.M))
+          defs = len(re.findall(r'::\w+\(', abi))
+          assert slots == 211, f'expected 211 declared slots, got {slots}'
+          assert renames == 198, f'expected 198 renamed slots, got {renames}'
+          assert defs == 192, f'expected 192 opaque definitions, got {defs}'
+          assert 'sizeof(IOMobileFramebufferLegacy)==0x1dd8' in head
+          assert '=0 {' not in abi and '=0 {' not in drv
+          named = re.findall(r'NativeLegacyDisplay::(\w+)\(', drv)
+          print(f'slots {slots} renames {renames} opaque defs {defs} subclass methods {len(named)}')
+          print('subclass:', ' '.join(named))
+          PY
+
+      - name: Keep the generated sources
+        uses: actions/upload-artifact@v4
+        with:
+          name: cupid-display-bindings
+          path: |
+            build/cupid-legacy-display/OriginalLegacyFramebufferABI.h
+            build/cupid-legacy-display/OriginalLegacyFramebufferABI.cpp
+            build/cupid-legacy-display/NativeLegacyDisplay.h
+            build/cupid-legacy-display/NativeLegacyDisplay.cpp
