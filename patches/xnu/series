@@ -6,6 +6,12 @@
 # (profiles/arch/arm64e/patches/xnu/series at UniXNU 82b847c) already applies it, and a
 # second copy makes unixnu's `git apply` abort with "patch does not apply". Only post-pin
 # arm64e additions belong in this device series.
+#
+# arm64e-workloop-active-eventsource.patch is NOT listed either: adding it turned run
+# 49291791196 (ac71b5c) red within six minutes. It does apply to a clean IOWorkLoop.cpp, so the
+# failure is compile-time, not apply-time -- it is written against a newer XNU than our pinned
+# 12377.121.6. Port it against this source before putting it back; it is an optimisation, not a
+# prerequisite for boot.
 no-assert-strings.patch
 image4-flags-shim.patch
 fileset-register-report.patch
@@ -20,6 +26,5 @@ diag-sysctl-oid.patch
 diag-gate-caller.patch
 probe-early-swap-threads.patch
 native-pac-arm64-user-jop.patch
-arm64e-workloop-active-eventsource.patch
 pac-sctlr.patch
 pac-subtype.patch
