@@ -46,6 +46,28 @@ jobs:
           print('subclass:', ' '.join(named))
           PY
 
+      - name: Classify every slot by where its target lives
+        run: python3 scripts/display/report-slot-origins.py
+
+      - name: Assert the split
+        run: |
+          python3 - <<'PY'
+          import csv
+          from pathlib import Path
+          rows = list(csv.DictReader(open('build/cupid-legacy-display/slot-origins.csv')))
+          owned = [r for r in rows if r['origin'] == 'owned']
+          inherited = [r for r in rows if r['origin'] == 'inherited']
+          assert len(rows) == 379, len(rows)
+          assert len(owned) == 215, len(owned)
+          assert len(inherited) == 164, len(inherited)
+          # Every owned target must sit in the class's own code; nothing else may claim to.
+          low, high = 0xfffffff00a1778f0, 0xfffffff00a19ab20
+          assert all(low <= int(r['target'], 16) <= high for r in owned)
+          pages = sorted({r['page'] for r in inherited})
+          print(f'owned {len(owned)} inherited {len(inherited)} inherited pages {pages}')
+          assert pages == ['0xfffffff00b200000', '0xfffffff00b300000', '0xfffffff00b400000'], pages
+          PY
+
       - name: Keep the generated sources
         uses: actions/upload-artifact@v4
         with:
@@ -55,3 +77,4 @@ jobs:
             build/cupid-legacy-display/OriginalLegacyFramebufferABI.cpp
             build/cupid-legacy-display/NativeLegacyDisplay.h
             build/cupid-legacy-display/NativeLegacyDisplay.cpp
+            build/cupid-legacy-display/slot-origins.csv
