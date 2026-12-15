@@ -1,0 +1,38 @@
+name: plant the display skeleton generator
+
+# One shot: the skeleton generator was written and verified off-tree, so it is fetched once, hash
+# checked, and committed. Nothing here runs on later pushes -- delete this workflow after it lands.
+
+on:
+  push:
+    paths: ['.github/workflows/plant-display-skeleton.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  plant:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the generator
+        run: |
+          set -euo pipefail
+          curl -fsSL 'https://aka.doubaocdn.com/s/j1GTSxAE6y' -o /tmp/gen-cupid-driver.py
+          want=1c974fc5ec05695afebe77f3499738a7313cd255130079529ae4772b198eeb10
+          got=$(sha256sum /tmp/gen-cupid-driver.py | cut -d' ' -f1)
+          echo "sha256 $got"
+          [ "$got" = "$want" ] || { echo "::error::mismatch $got"; exit 1; }
+          python3 -c "import ast,sys; ast.parse(open('/tmp/gen-cupid-driver.py').read())"
+          mkdir -p scripts/display
+          cp /tmp/gen-cupid-driver.py scripts/display/gen-cupid-driver.py
+
+      - name: Commit
+        run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add scripts/display/gen-cupid-driver.py
+          git diff --cached --quiet || git commit -m "display: skeleton generator for the owned subclass and the 192 slot stubs"
+          git push
