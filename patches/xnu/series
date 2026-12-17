@@ -32,6 +32,7 @@ pac-subtype.patch
 # pac-srkey.patch: the restored launchd has no team ID, so shared_region_id is ""
 # and shared_region_key_alloc() picked ml_default_jop_pid() (0 on hardware);
 # that zero task->jop_pid made vm_dyld_pager skip signing shared-cache pointers.
+# (retry: macOS-26 runner capacity)
 pac-srkey.patch
 
 # Diagnostic only: an EL0 PAC failure panics with the full context instead of
