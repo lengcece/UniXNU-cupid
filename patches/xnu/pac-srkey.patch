@@ -1,0 +1,23 @@
+diff --git a/osfmk/vm/vm_shared_region_pager.c b/osfmk/vm/vm_shared_region_pager.c
+index 4236ee3..f274f7d 100644
+--- a/osfmk/vm/vm_shared_region_pager.c
++++ b/osfmk/vm/vm_shared_region_pager.c
+@@ -231,7 +231,17 @@ again:
+ 
+ 		if (diversify_user_jop && inherit) {
+ 			new->srk_jop_key = inherited_key;
+-		} else if (diversify_user_jop && strlen(shared_region_id) > 0) {
++		} else if (diversify_user_jop) {
++			/*
++			 * cupid: without a team ID or SR entitlement (our restored
++			 * launchd) shared_region_id is the default "", which took
++			 * the ml_default_jop_pid() branch. That is 0 on real
++			 * hardware, so task->jop_pid was 0; vm_dyld_pager then set
++			 * dyld_a_key = 0 and signPointer() copied every arm64e
++			 * shared-cache auth pointer unsigned (the first autda in
++			 * launchd trapped, x16 with a clear top 16). Give every
++			 * shared region, including "", a random nonzero key.
++			 */
+ 			new->srk_jop_key = generate_jop_key();
+ 		} else {
+ 			new->srk_jop_key = ml_default_jop_pid();
