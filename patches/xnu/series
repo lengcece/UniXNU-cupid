@@ -29,6 +29,8 @@ native-pac-arm64-user-jop.patch
 pac-sctlr.patch
 pac-subtype.patch
 
+pac-srkey.patch
+
 # Diagnostic only: an EL0 PAC failure panics with the full context instead of
 # killing the process silently. Drop it once the pointer-auth verdict is in.
 pac-probe.patch
