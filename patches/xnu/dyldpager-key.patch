@@ -1,0 +1,20 @@
+diff --git a/osfmk/vm/vm_dyld_pager.c b/osfmk/vm/vm_dyld_pager.c
+index d3cd6e8..64255ab 100644
+--- a/osfmk/vm/vm_dyld_pager.c
++++ b/osfmk/vm/vm_dyld_pager.c
+@@ -1551,6 +1551,15 @@ dyld_pager_create(
+ 	pager->dyld_link_info_size = link_info_size;
+ #if defined(HAS_APPLE_PAC)
+ 	pager->dyld_a_key = (task->map && task->map->pmap && !task->map->pmap->disable_jop) ? task->jop_pid : 0;
++	/*
++	 * cupid: one line per pager so the console shows whether the shared-cache
++	 * auth pointers are being signed with a real per-process key, or whether
++	 * we are back on the unsigned path (key 0 / jop disabled).
++	 */
++	printf("cupid dyldpager key=0x%llx djop=%d task=0x%llx\n",
++	    (uint64_t)pager->dyld_a_key,
++	    (task->map && task->map->pmap) ? task->map->pmap->disable_jop : -1,
++	    (uint64_t)task->jop_pid);
+ #endif /* defined(HAS_APPLE_PAC) */
+ 
+ 	vm_object_reference(backing_object);
