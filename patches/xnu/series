@@ -1,2 +1,45 @@
+# iOS 27 bring-up: the iPhone17,2 24A446 kernel is xnu-13432.2.10; the patches below are
+# applied to the public 12377.121.6 source. Prelink pairs the reviewed 24A446 fixture and
+# reports any remaining target; the UFS patches are diagnostic/probe only.
+#
+# native-pac-keys.patch is NOT listed: the pinned arm64e arch series
+# (profiles/arch/arm64e/patches/xnu/series at UniXNU 82b847c) already applies it, and a
+# second copy makes unixnu's `git apply` abort with "patch does not apply". Only post-pin
+# arm64e additions belong in this device series.
+#
+# arm64e-workloop-active-eventsource.patch is NOT listed either: adding it turned run
+# 49291791196 (ac71b5c) red within six minutes. It does apply to a clean IOWorkLoop.cpp, so the
+# failure is compile-time, not apply-time -- it is written against a newer XNU than our pinned
+# 12377.121.6. Port it against this source before putting it back; it is an optimisation, not a
+# prerequisite for boot.
+no-assert-strings.patch
+image4-flags-shim.patch
+fileset-register-report.patch
+stack-shift.patch
+panic-vinfo.patch
+timers-avoid-trapped-physical-timer.patch
+ufs-probe.patch
+ufs-smmu.patch
+ufs-read.patch
+
+diag-sysctl-oid.patch
+diag-gate-caller.patch
+probe-early-swap-threads.patch
+native-pac-arm64-user-jop.patch
+pac-sctlr.patch
+pac-subtype.patch
+
+# pac-srkey.patch: the restored launchd has no team ID, so shared_region_id is ""
+# and shared_region_key_alloc() picked ml_default_jop_pid() (0 on hardware);
+# that zero task->jop_pid made vm_dyld_pager skip signing shared-cache pointers.
+pac-srkey.patch
+
+# The initproc probes stay until launchd survives: one prints the fault
+# triple and user backtrace when launchd dies by signal, the other prints the
+# dyld pager signing key (0 means shared-cache auth pointers go unsigned).
 initproc-fault.patch
 dyldpager-key.patch
+
+# Diagnostic only: an EL0 PAC failure panics with the full context instead of
+# killing the process silently. Drop it once the pointer-auth verdict is in.
+pac-probe.patch
