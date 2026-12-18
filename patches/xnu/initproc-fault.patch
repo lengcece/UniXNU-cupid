@@ -1,10 +1,10 @@
 diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
-index b5633e4..8ec0002 100644
+index b1ac3ad..42ca97b 100644
 --- a/bsd/kern/kern_exit.c
 +++ b/bsd/kern/kern_exit.c
-@@ -2037,6 +2037,26 @@ proc_prepareexit(proc_t p, int rv, boolean_t perf_notify)
- 	task_t task = proc_task(p);
- 
+@@ -2047,6 +2047,26 @@ proc_prepareexit(proc_t p, int rv, boolean_t perf_notify)
+ 	    p->p_exit_reason ? p->p_exit_reason->osr_namespace : 0,
+ 	    p->p_exit_reason ? p->p_exit_reason->osr_code : 0);
  
 +	if (p == initproc) {
 +		/*
