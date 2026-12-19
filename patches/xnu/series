@@ -48,3 +48,8 @@ pac-probe.patch
 # the faulting PC/FAR/ESR/registers in the panic text, which the panic screen
 # always draws even after the boot-progress page's observation deadline.
 userfault-panic.patch
+
+# cupid: run the user translation regime with 47-bit VA (T0SZ=17) through
+# a per-pmap L0 shim so arm64e PAC bits start at bit 47 instead of leaking
+# into libobjc's 43-bit pointer mask; software pmap layout stays 38-bit.
+4k-pac-t0sz17-l0-shim.patch

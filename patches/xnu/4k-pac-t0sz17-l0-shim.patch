@@ -1,0 +1,196 @@
+diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
+index bcf6f2d..9f40978 100644
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -783,6 +783,10 @@ arm_init_cpu(
+ 	wfe_timeout_init();
+ 	pmap_clear_user_ttb();
+ 	flush_mmu_tlb();
++#if defined(TCR_EL1_RUNTIME)
++	set_tcr(TCR_EL1_RUNTIME);
++	flush_mmu_tlb();
++#endif /* defined(TCR_EL1_RUNTIME) */
+ #endif
+ 
+ 	cpu_machine_idle_init(FALSE);
+@@ -886,6 +890,10 @@ arm_init_idle_cpu(
+ 	wfe_timeout_init();
+ 	pmap_clear_user_ttb();
+ 	flush_mmu_tlb();
++#if defined(TCR_EL1_RUNTIME)
++	set_tcr(TCR_EL1_RUNTIME);
++	flush_mmu_tlb();
++#endif /* defined(TCR_EL1_RUNTIME) */
+ #endif
+ 
+ #ifdef  APPLETYPHOON
+diff --git a/osfmk/arm/pmap/pmap.c b/osfmk/arm/pmap/pmap.c
+index 9760c9c..e84be49 100644
+--- a/osfmk/arm/pmap/pmap.c
++++ b/osfmk/arm/pmap/pmap.c
+@@ -2985,7 +2985,18 @@ pmap_root_alloc_size(pmap_t pmap)
+ 	const pt_attr_t * const pt_attr = pmap_get_pt_attr(pmap);
+ 	unsigned int root_level = pt_attr_root_level(pt_attr);
+ 	const uint64_t index = pt_attr_va_valid_mask(pt_attr);
+-	return ((index >> pt_attr_ln_shift(pt_attr, root_level)) + 1) * sizeof(tt_entry_t);
++	vm_size_t size = ((index >> pt_attr_ln_shift(pt_attr, root_level)) + 1) * sizeof(tt_entry_t);
++#if !__ARM_16K_PG__ && __ARM64_PMAP_SUBPAGE_L1__
++	/*
++	 * cupid: the hardware L1 table reached through the L0 shim has 512
++	 * entries. Keep a full page for each root so entries 256..511 are
++	 * real faults rather than a neighbouring 2KB root in the same page.
++	 */
++	if (size < PAGE_SIZE) {
++		size = PAGE_SIZE;
++	}
++#endif /* !__ARM_16K_PG__ && __ARM64_PMAP_SUBPAGE_L1__ */
++	return size;
+ }
+ 
+ 
+@@ -3098,6 +3109,23 @@ pmap_create_options_internal(
+ 	p->tt_entry_free = (tt_entry_t *)0;
+ 	tte_index_max = ((unsigned)pmap_root_alloc_size(p) / sizeof(tt_entry_t));
+ 
++#if !__ARM_16K_PG__ && __ARM64_PMAP_SUBPAGE_L1__
++	/*
++	 * cupid: allocate the L0 table that fronts the 38-bit root for the
++	 * runtime T0SZ=17 user translation regime. The L1 root is filled in
++	 * below; the shim entry is installed once p->ttep is known.
++	 */
++#if XNU_MONITOR
++	p->l0_shim = pmap_tt1_allocate(p, PAGE_SIZE, PMAP_TT_ALLOCATE_NOWAIT);
++#else
++	p->l0_shim = pmap_tt1_allocate(p, PAGE_SIZE, 0);
++#endif
++	if (!p->l0_shim) {
++		local_kr = KERN_RESOURCE_SHORTAGE;
++		goto tt1_alloc_fail;
++	}
++	p->l0_shim_pa = 0;
++#endif /* !__ARM_16K_PG__ && __ARM64_PMAP_SUBPAGE_L1__ */
+ 
+ #if XNU_MONITOR
+ 	p->tte = pmap_tt1_allocate(p, pmap_root_alloc_size(p), PMAP_TT_ALLOCATE_NOWAIT);
+@@ -3119,6 +3147,16 @@ pmap_create_options_internal(
+ 
+ 	FLUSH_PTE();
+ 
++#if !__ARM_16K_PG__ && __ARM64_PMAP_SUBPAGE_L1__
++	/* L0[0] -> the 38-bit L1 root; the remaining 511 L0 entries fault. */
++	for (i = 0; i < (PAGE_SIZE / sizeof(tt_entry_t)); i++) {
++		p->l0_shim[i] = ARM_TTE_TYPE_FAULT;
++	}
++	p->l0_shim[0] = (p->ttep & ARM_TTE_TABLE_MASK) | ARM_TTE_TYPE_TABLE | ARM_TTE_VALID;
++	p->l0_shim_pa = ml_static_vtop((vm_offset_t)p->l0_shim);
++	FLUSH_PTE();
++#endif /* !__ARM_16K_PG__ && __ARM64_PMAP_SUBPAGE_L1__ */
++
+ 	/*
+ 	 *  initialize the rest of the structure
+ 	 */
+@@ -3170,6 +3208,13 @@ pmap_create_options_internal(
+ 	return p;
+ 
+ tt1_alloc_fail:
++#if !__ARM_16K_PG__ && __ARM64_PMAP_SUBPAGE_L1__
++	if (p->l0_shim) {
++		pmap_tt1_deallocate(p, p->l0_shim, PAGE_SIZE, 0);
++		p->l0_shim = NULL;
++		p->l0_shim_pa = 0;
++	}
++#endif /* !__ARM_16K_PG__ && __ARM64_PMAP_SUBPAGE_L1__ */
+ 	pmap_get_pt_ops(p)->free_id(p);
+ id_alloc_fail:
+ #if XNU_MONITOR
+@@ -3393,7 +3438,13 @@ pmap_destroy_internal(
+ 	 */
+ 	pmap_deallocate_all_leaf_tts(pmap, pmap->tte, pt_attr_root_level(pt_attr));
+ 
+-
++#if !__ARM_16K_PG__ && __ARM64_PMAP_SUBPAGE_L1__
++	if (pmap->l0_shim) {
++		pmap_tt1_deallocate(pmap, pmap->l0_shim, PAGE_SIZE, 0);
++		pmap->l0_shim = NULL;
++		pmap->l0_shim_pa = 0;
++	}
++#endif /* !__ARM_16K_PG__ && __ARM64_PMAP_SUBPAGE_L1__ */
+ 
+ 	if (pmap->tte) {
+ 		pmap_tt1_deallocate(pmap, pmap->tte, pmap_root_alloc_size(pmap), 0);
+@@ -7962,7 +8013,13 @@ pmap_switch_user_ttb(pmap_t pmap, pmap_cpu_data_t *cpu_data_ptr)
+ 
+ 
+ 	if (pmap != kernel_pmap) {
+-		set_mmu_ttb((pmap->ttep & TTBR_BADDR_MASK) | (((uint64_t)pmap->hw_asid) << TTBR_ASID_SHIFT));
++#if !__ARM_16K_PG__ && __ARM64_PMAP_SUBPAGE_L1__
++		/* cupid: TTBR0 walks L0 -> 38-bit L1 root under T0SZ=17. */
++		const pmap_paddr_t user_ttb = pmap->l0_shim_pa ? pmap->l0_shim_pa : pmap->ttep;
++#else
++		const pmap_paddr_t user_ttb = pmap->ttep;
++#endif /* !__ARM_16K_PG__ && __ARM64_PMAP_SUBPAGE_L1__ */
++		set_mmu_ttb((user_ttb & TTBR_BADDR_MASK) | (((uint64_t)pmap->hw_asid) << TTBR_ASID_SHIFT));
+ 	} else if (!pmap_user_ttb_is_clear()) {
+ 		pmap_clear_user_ttb_internal();
+ 	}
+diff --git a/osfmk/arm/pmap/pmap.h b/osfmk/arm/pmap/pmap.h
+index 0c6ba7c..d917ab6 100644
+--- a/osfmk/arm/pmap/pmap.h
++++ b/osfmk/arm/pmap/pmap.h
+@@ -488,6 +488,12 @@ struct pmap {
+ #define PMAP_TYPE_COMMPAGE 2 /* commpage pmap */
+ #define PMAP_TYPE_NESTED 3 /* pmap nested within another pmap */
+ 	uint8_t type;
++
++#if !__ARM_16K_PG__ && __ARM64_PMAP_SUBPAGE_L1__
++	/* cupid: hardware L0 shim (entry 0 -> ttep) used with TCR_EL1_RUNTIME. */
++	tt_entry_t *l0_shim;
++	pmap_paddr_t l0_shim_pa;
++#endif /* !__ARM_16K_PG__ && __ARM64_PMAP_SUBPAGE_L1__ */
+ };
+ 
+ #define PMAP_VASID(pmap) (((uint32_t)((pmap)->sw_asid) << 16) | pmap->hw_asid)
+diff --git a/osfmk/arm64/arm_vm_init.c b/osfmk/arm64/arm_vm_init.c
+index 01ab93b..de3cd64 100644
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -2184,6 +2184,12 @@ arm_vm_init(uint64_t memory_size, boot_args * args)
+ 	set_mmu_ttb(invalid_ttep & TTBR_BADDR_MASK);
+ 
+ 	flush_mmu_tlb();
++#if defined(TCR_EL1_RUNTIME)
++	/* cupid: user TTBR0 walks the per-pmap L0 shim with a 47-bit VA. */
++	set_tcr(TCR_EL1_RUNTIME);
++	flush_mmu_tlb();
++	printf("cupid: TCR_EL1 T0SZ=17 with L0 shim\n");
++#endif /* defined(TCR_EL1_RUNTIME) */
+ 	kva_active = TRUE;
+ 	// global table pointers may need to be different due to physical aperture remapping
+ 	cpu_tte = (tt_entry_t*)(phystokv(cpu_ttep));
+diff --git a/osfmk/arm64/proc_reg.h b/osfmk/arm64/proc_reg.h
+index 51fdc9d..cdee800 100644
+--- a/osfmk/arm64/proc_reg.h
++++ b/osfmk/arm64/proc_reg.h
+@@ -1182,6 +1182,22 @@
+ #define TCR_EL1_4KB  (TCR_EL1_BASE | (T1SZ_BOOT << TCR_T1SZ_SHIFT) | (TCR_TG0_GRANULE_4KB))
+ #define TCR_EL1_16KB (TCR_EL1_BASE | (T1SZ_BOOT << TCR_T1SZ_SHIFT) | (TCR_TG0_GRANULE_16KB))
+ 
++/*
++ * cupid: the 4K kernel uses the sub-page L1 layout (38-bit user VA,
++ * T0SZ=26). arm64e places the PAC field above the translation VA bits, so
++ * T0SZ=26 puts the signature at bit 38 and libobjc's 43-bit pointer mask
++ * keeps bits 38..42 as part of the pointer. Run the user translation regime
++ * at T0SZ=17 (47-bit user VA, as Apple's 16K iOS kernels do); the software
++ * 38-bit pmap layout and the kernel TCR/T1SZ stay untouched, behind a
++ * per-pmap hardware L0 shim. Boot code still uses TCR_EL1_BOOT.
++ */
++#if !__ARM_16K_PG__ && __ARM64_PMAP_SUBPAGE_L1__
++#define T0SZ_RUNTIME 17ULL
++#define TCR_EL1_RUNTIME \
++	((TCR_EL1_4KB & ~(TCR_T0SZ_MASK << TCR_T0SZ_SHIFT)) | \
++	 (T0SZ_RUNTIME << TCR_T0SZ_SHIFT))
++#endif /* !__ARM_16K_PG__ && __ARM64_PMAP_SUBPAGE_L1__ */
++
+ /*
+  * Bit 55 of the VA is used to select which TTBR to use during a translation table walk.
+  */
