@@ -1126,10 +1126,10 @@
     },
     {
       "original": "0xfffffff00ac20880",
-      "original_size": 144,
-      "original_sha256": "95f78f4261fb7561eae6e3adc55c46c809d4445849740d22d1314a6902a9176d",
+      "original_size": 140,
+      "original_sha256": "e54771629d65498f627e64abfc9938f6c6e4d86062da80bb880052884e2d3d26",
       "native_symbol": "_task_reference_external",
-      "evidence": "Follows task_deallocate_grp as in task_ref.c: NULL check, task_require (the proc that precedes the task must be in zone 0x1a), then an atomic increment of the task refcount (+0x10) with the os_ref overflow check, which is task_reference_external without reference groups. No symbol in the original image; CoreAnalyticsFamily, IOGPUFamily, IOHIDFamily, IOReportFamily and IOSurface call it (kext task_reference). Retargeted from the iPad 24A446 fixture by exact function hash."
+      "evidence": "Follows task_deallocate_grp as in task_ref.c: NULL check, task_require (the proc that precedes the task must be in zone 0x1a), then an atomic increment of the task refcount (+0x10) with the os_ref overflow check, which is task_reference_external without reference groups. No symbol in the original image; CoreAnalyticsFamily, IOGPUFamily, IOHIDFamily, IOReportFamily and IOSurface call it (kext task_reference). Bytes, size (140) and callers verified directly in the pinned iPhone17,2 24A446 kernelcache at 0xfffffff00ac20880."
     }
   ],
   "data": [
