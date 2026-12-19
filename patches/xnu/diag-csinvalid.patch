@@ -1,0 +1,57 @@
+diff --git a/bsd/kern/kern_cs.c b/bsd/kern/kern_cs.c
+index c1c3929..3bdf0b7 100644
+--- a/bsd/kern/kern_cs.c
++++ b/bsd/kern/kern_cs.c
+@@ -26,6 +26,8 @@
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
+ 
++#include <kern/boot_progress.h>
++
+ #include <sys/types.h>
+ #include <sys/param.h>
+ #include <sys/systm.h>
+@@ -305,6 +307,15 @@ cs_invalid_page(addr64_t vaddr, boolean_t *cs_killed)
+ 	}
+ 
+ 	if (send_kill) {
++		extern unsigned long cs_validate_page_no_hash;
++		extern unsigned long cs_validate_page_bad_hash;
++		char csinv_buf[112];
++
++		snprintf(csinv_buf, sizeof(csinv_buf),
++		    "CSKILL %s[%d] va=%llx nh=%lu bh=%lu",
++		    p->p_name, proc_getpid(p), vaddr,
++		    cs_validate_page_no_hash, cs_validate_page_bad_hash);
++		boot_progress_stage(csinv_buf);
+ 		/* We will set the exit reason for the thread later */
+ 		threadsignal(current_thread(), SIGKILL, EXC_BAD_ACCESS, FALSE);
+ 		if (cs_killed) {
+diff --git a/osfmk/vm/vm_fault.c b/osfmk/vm/vm_fault.c
+index 79f983b..25c7f3e 100644
+--- a/osfmk/vm/vm_fault.c
++++ b/osfmk/vm/vm_fault.c
+@@ -87,6 +87,7 @@
+ #include <kern/zalloc_internal.h>
+ #include <kern/misc_protos.h>
+ #include <kern/policy_internal.h>
++#include <kern/boot_progress.h>
+ #include <kern/exc_guard.h>
+ #include <kern/telemetry.h>
+ 
+@@ -8945,6 +8946,15 @@ vm_page_validate_cs_mapped_slow(
+ 	    &tainted,
+ 	    &nx);
+ 
++	if (!validated || tainted != 0) {
++		char cspage_buf[96];
++
++		snprintf(cspage_buf, sizeof(cspage_buf),
++		    "CSPAGE off=%llx val=%d taint=%x nx=%d",
++		    (unsigned long long)mo_offset, validated, tainted, nx);
++		boot_progress_stage(cspage_buf);
++	}
++
+ 	page->vmp_cs_validated |= validated;
+ 	page->vmp_cs_tainted |= tainted;
+ 	page->vmp_cs_nx |= nx;

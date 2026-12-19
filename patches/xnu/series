@@ -59,3 +59,5 @@ lockdown-mode-public-sysctl.patch
 
 # Diagnostic: print sender PID/name when SIGKILL is delivered to a non-init process.
 diag-sigkill-sender.patch
+# Diagnostic: show which page failed code-signing validation and why (no-hash vs bad-hash).
+diag-csinvalid.patch
