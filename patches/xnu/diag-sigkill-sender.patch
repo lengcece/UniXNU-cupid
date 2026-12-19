@@ -1,0 +1,32 @@
+diff --git a/bsd/kern/kern_sig.c b/bsd/kern/kern_sig.c
+index c25ed3f..b653e74 100644
+--- a/bsd/kern/kern_sig.c
++++ b/bsd/kern/kern_sig.c
+@@ -89,6 +89,7 @@
+ #include <sys/lock.h>
+ #include <sys/kdebug.h>
+ #include <sys/reason.h>
++#include <kern/boot_progress.h>
+ 
+ #include <sys/mount.h>
+ #include <sys/sysproto.h>
+@@ -2077,6 +2078,19 @@ psignal_internal(proc_t p, task_t task, thread_t thread, int flavor, int signum,
+ 	}
+ #endif /* SIGNAL_DEBUG */
+ 
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++	if (signum == SIGKILL && p != PROC_NULL && p != initproc) {
++		proc_t sender = current_proc();
++		char bp_sig[80];
++		snprintf(bp_sig, sizeof(bp_sig), "KILL %s[%d] by %s[%d] cs=%x pp=%d",
++		    p->p_name, proc_getpid(p),
++		    (sender != PROC_NULL && sender->p_name[0]) ? sender->p_name : "kernel",
++		    (sender != PROC_NULL) ? proc_getpid(sender) : 0,
++		    proc_getcsflags(p), p->p_ppid);
++		boot_progress_stage(bp_sig);
++	}
++#endif
++
+ 	/* catch unexpected initproc kills early for easier debuggging */
+ 	if (signum == SIGKILL && p == initproc) {
+ 		if (signal_reason == NULL) {

@@ -56,3 +56,6 @@ userfault-panic.patch
 
 # iOS 27 libsystem_darwin aborts if security.mac.lockdown_mode_state_public is missing.
 lockdown-mode-public-sysctl.patch
+
+# Diagnostic: print sender PID/name when SIGKILL is delivered to a non-init process.
+diag-sigkill-sender.patch
