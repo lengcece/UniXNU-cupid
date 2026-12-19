@@ -1113,7 +1113,7 @@
     {
       "original": "0xfffffff00b0e4f2c",
       "original_size": 232,
-      "original_sha256": "e1e39f384d43db657c49cd5314c9314e3a21d934d58f80b204e21871b89bf812",
+      "original_sha256": "989757634825b887141301b1ddef6f5552ae9ee2df6989b1b362681a6b1e1dc7",
       "native_symbol": "_proc_get_syscall_filter_mask",
       "evidence": "Post-T0SZ panic 2026-12-19 15:24: sandbox's import stub at 0xfffffff00a9081f4 loaded GOT slot 0xfffffff0083c21d8, whose original chained fixup 0x80110000040e0f2c resolves to 0xfffffff00b0e4f2c; the matcher left this target stubbed so it branched to _unixnu_fileset_unmapped. The 232-byte body sits between mapped _proc_get_syscall_filter_mask_size (0xb0e4ef8) and _proc_set_syscall_filter_mask (0xb0e5014) and matches native _proc_get_syscall_filter_mask (0xfffffff0077cf5e8), which returns the per-proc syscall filter mask for the requested mask type. Source: bsd/kern/kern_proc.c."
     },
