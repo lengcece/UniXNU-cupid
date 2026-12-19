@@ -1109,6 +1109,20 @@
       "original_sha256": "1464e4dd2a79f82931b0f0c2e6d234cf464dcbde62e587c76d48b5d82772dfcc",
       "native_symbol": "_proc_ppid",
       "evidence": "Post-owner-trust panic 2026-11-14 20:29: sandbox called this via its import stub (AMFI shares the target). The 120-byte body sits between _proc_checkdeadrefs (0xb0dd694) and _proc_original_ppid (0xb0dd794), the source position of proc_ppid, and returns the parent pid after the proc reference checks. Native _proc_ppid is 0xfffffff0077c0ff4. Source: bsd/kern/kern_proc.c."
+    },
+    {
+      "original": "0xfffffff00b0e4f2c",
+      "original_size": 232,
+      "original_sha256": "e1e39f384d43db657c49cd5314c9314e3a21d934d58f80b204e21871b89bf812",
+      "native_symbol": "_proc_get_syscall_filter_mask",
+      "evidence": "Post-T0SZ panic 2026-12-19 15:24: sandbox's import stub at 0xfffffff00a9081f4 loaded GOT slot 0xfffffff0083c21d8, whose original chained fixup 0x80110000040e0f2c resolves to 0xfffffff00b0e4f2c; the matcher left this target stubbed so it branched to _unixnu_fileset_unmapped. The 232-byte body sits between mapped _proc_get_syscall_filter_mask_size (0xb0e4ef8) and _proc_set_syscall_filter_mask (0xb0e5014) and matches native _proc_get_syscall_filter_mask (0xfffffff0077cf5e8), which returns the per-proc syscall filter mask for the requested mask type. Source: bsd/kern/kern_proc.c."
+    },
+    {
+      "original": "0xfffffff00b2581dc",
+      "original_size": 172,
+      "original_sha256": "1f40347ba961d532d8575e8f9b32d5eb89f80fbe604b09695fb793c9de33275e",
+      "native_symbol": "__ZN12OSDictionary14iterateObjectsEU13block_pointerFbPK8OSSymbolP8OSObjectE",
+      "evidence": "Pre-emptive binding for sandbox's second stubbed GOT slot at 0xfffffff0083c1df0 (original chained fixup 0x80110000042541dc resolves to 0xfffffff00b2581dc; IOAVFamily and IOHIDFamily also call it). The 172-byte body iterates the dictionary's entry array, invokes the block invoke pointer at block+0x10 with (block, key, value), detects mutation via the dictionary generation, and returns whether every callback returned true. That is the block overload OSDictionary::iterateObjects, native 0xfffffff0079404ac. Source: libkern/c++/OSDictionary.cpp."
     }
   ],
   "data": [
