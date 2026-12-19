@@ -61,3 +61,5 @@ lockdown-mode-public-sysctl.patch
 diag-sigkill-sender.patch
 # Diagnostic: show which page failed code-signing validation and why (no-hash vs bad-hash).
 diag-csinvalid.patch
+# Diagnostic: report SIGKILL flavor/reason/return address, kill syscall caller, CS page detail.
+diag-sigkill-source.patch

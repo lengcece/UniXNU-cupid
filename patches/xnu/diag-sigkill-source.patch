@@ -1,0 +1,98 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 2467b24..e380d09 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -8808,6 +8808,16 @@ done:
+ 		if (!unexpected_failure) {
+ 			proc_csflags_set(p, CS_KILLED);
+ 		}
++		{
++			char bp_sf[96];
++
++			snprintf(bp_sf, sizeof(bp_sf),
++			    "SIGFAIL %s[%d] err=%d ns=%d/%llu",
++			    p->p_name, proc_getpid(p), error,
++			    signature_failure_reason->osr_namespace,
++			    signature_failure_reason->osr_code);
++			boot_progress_stage(bp_sf);
++		}
+ 		/* make very sure execution fails */
+ 		if (vfexec || spawn) {
+ 			assert(signature_failure_reason != OS_REASON_NULL);
+diff --git a/bsd/kern/kern_sig.c b/bsd/kern/kern_sig.c
+index b653e74..9ae85b6 100644
+--- a/bsd/kern/kern_sig.c
++++ b/bsd/kern/kern_sig.c
+@@ -1408,6 +1408,12 @@ kill(proc_t cp, struct kill_args *uap, __unused int32_t *retval)
+ 			proc_rele(p);
+ 			return EPERM;
+ 		}
++		if (uap->signum == SIGKILL) {
++			char bp_kill[96];
++			snprintf(bp_kill, sizeof(bp_kill), "KILLSYS %s[%d] -> %s[%d]",
++			    cp->p_name, proc_getpid(cp), p->p_name, proc_getpid(p));
++			boot_progress_stage(bp_kill);
++		}
+ 		if (uap->signum) {
+ 			psignal(p, uap->signum);
+ 		}
+@@ -1662,6 +1668,13 @@ killpg1_callback(proc_t p, void *arg)
+ 	} else if (cansignal(kargp->curproc, kargp->uc, p, signum)) {
+ 		kargp->nfound++;
+ 
++		if (signum == SIGKILL) {
++			char bp_kg[96];
++			snprintf(bp_kg, sizeof(bp_kg), "KILLPG %s[%d] -> %s[%d]",
++			    kargp->curproc->p_name, proc_getpid(kargp->curproc),
++			    p->p_name, proc_getpid(p));
++			boot_progress_stage(bp_kg);
++		}
+ 		if (signum != 0) {
+ 			psignal(p, signum);
+ 		}
+@@ -2081,13 +2094,39 @@ psignal_internal(proc_t p, task_t task, thread_t thread, int flavor, int signum,
+ #if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
+ 	if (signum == SIGKILL && p != PROC_NULL && p != initproc) {
+ 		proc_t sender = current_proc();
+-		char bp_sig[80];
+-		snprintf(bp_sig, sizeof(bp_sig), "KILL %s[%d] by %s[%d] cs=%x pp=%d",
+-		    p->p_name, proc_getpid(p),
+-		    (sender != PROC_NULL && sender->p_name[0]) ? sender->p_name : "kernel",
+-		    (sender != PROC_NULL) ? proc_getpid(sender) : 0,
+-		    proc_getcsflags(p), p->p_ppid);
++		extern unsigned long cs_validate_page_no_hash;
++		extern unsigned long cs_validate_page_bad_hash;
++		extern uint64_t cupid_cs_invalid_va, cupid_cs_page_off;
++		extern int cupid_cs_page_val, cupid_cs_page_taint;
++		char bp_sig[96];
++		int rsn = signal_reason ? signal_reason->osr_namespace : -1;
++		uint64_t rcd = signal_reason ? signal_reason->osr_code : 0;
++		unsigned long ra = (unsigned long)__builtin_return_address(0);
++		uint64_t csva = cupid_cs_invalid_va;
++
++		cupid_cs_invalid_va = 0;
++		if (sender == p) {
++			snprintf(bp_sig, sizeof(bp_sig),
++			    "KILL %s[%d] slf cs=%x fl=%x r=%d/%llu ra=%lx",
++			    p->p_name, proc_getpid(p), proc_getcsflags(p),
++			    flavor, rsn, rcd, ra);
++		} else {
++			snprintf(bp_sig, sizeof(bp_sig),
++			    "KILL %s[%d] by %s[%d] cs=%x fl=%x r=%d/%llu",
++			    p->p_name, proc_getpid(p),
++			    (sender != PROC_NULL && sender->p_name[0]) ? sender->p_name : "kernel",
++			    (sender != PROC_NULL) ? proc_getpid(sender) : 0,
++			    proc_getcsflags(p), flavor, rsn, rcd);
++		}
+ 		boot_progress_stage(bp_sig);
++		if (csva != 0) {
++			snprintf(bp_sig, sizeof(bp_sig),
++			    "CSINV va=%llx off=%llx val=%d t=%d nh=%lu bh=%lu",
++			    csva, cupid_cs_page_off, cupid_cs_page_val,
++			    cupid_cs_page_taint, cs_validate_page_no_hash,
++			    cs_validate_page_bad_hash);
++			boot_progress_stage(bp_sig);
++		}
+ 	}
+ #endif
+ 
