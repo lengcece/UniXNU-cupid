@@ -1,29 +1,31 @@
 diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
-index b1ac3ad..42ca97b 100644
 --- a/bsd/kern/kern_exit.c
 +++ b/bsd/kern/kern_exit.c
-@@ -2047,6 +2047,26 @@ proc_prepareexit(proc_t p, int rv, boolean_t perf_notify)
+@@ -2047,6 +2047,29 @@
  	    p->p_exit_reason ? p->p_exit_reason->osr_namespace : 0,
  	    p->p_exit_reason ? p->p_exit_reason->osr_code : 0);
  
 +	if (p == initproc) {
 +		/*
-+		 * cupid: launchd used to die on its first authenticated load. With the
-+		 * shared-region jop key fixed it now runs and dies later with a plain
-+		 * signal, and the console only reports the namespace. Print the raw
-+		 * exception triple, the code-signing flags and a user backtrace so the
-+		 * next image says where it faulted instead of costing another round.
++		 * cupid: the boot-progress page stops logging after its 120 s
++		 * observation deadline, so a printf from this path never reaches
++		 * the screen. Put the raw exception triple, the exit reason, the
++		 * code-signing flags and the first user frames into the panic
++		 * text itself; the panic screen always draws that.
 +		 */
 +		uintptr_t cupid_bt[10] = { 0 };
 +		struct backtrace_user_info cupid_btinfo = BTUINFO_INIT;
 +		unsigned int cupid_btc = backtrace_user(cupid_bt, 10, NULL, &cupid_btinfo);
 +
-+		printf("cupid initfault sig=%d exc=%d code=0x%llx sub=0x%llx cs=0x%x pid=%d\n",
-+		    WTERMSIG(rv), ut->uu_exception, (uint64_t)ut->uu_code,
-+		    (uint64_t)ut->uu_subcode, proc_getcsflags(p), proc_getpid(p));
-+		for (unsigned int cupid_i = 0; cupid_i < cupid_btc; cupid_i++) {
-+			printf("cupid initfault bt[%u]=0x%llx\n", cupid_i, (uint64_t)cupid_bt[cupid_i]);
-+		}
++		(void)cupid_btc;
++		panic("cupid initfault sig=%d exc=0x%llx code=0x%llx sub=0x%llx ns=%llu nsig=0x%llx cs=0x%x pid=%d bt=0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx",
++		    WTERMSIG(rv), (uint64_t)ut->uu_exception, (uint64_t)ut->uu_code,
++		    (uint64_t)ut->uu_subcode,
++		    (uint64_t)(p->p_exit_reason ? p->p_exit_reason->osr_namespace : 0),
++		    p->p_exit_reason ? (uint64_t)p->p_exit_reason->osr_code : 0,
++		    proc_getcsflags(p), proc_getpid(p),
++		    (uint64_t)cupid_bt[0], (uint64_t)cupid_bt[1], (uint64_t)cupid_bt[2],
++		    (uint64_t)cupid_bt[3], (uint64_t)cupid_bt[4], (uint64_t)cupid_bt[5]);
 +	}
 +
  	if (p->p_crash_behavior != 0 || p == initproc) {

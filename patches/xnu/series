@@ -43,3 +43,8 @@ dyldpager-key.patch
 # Diagnostic only: an EL0 PAC failure panics with the full context instead of
 # killing the process silently. Drop it once the pointer-auth verdict is in.
 pac-probe.patch
+
+# Diagnostic only: launchd's first fatal user abort or ptrauth BRK panics with
+# the faulting PC/FAR/ESR/registers in the panic text, which the panic screen
+# always draws even after the boot-progress page's observation deadline.
+userfault-panic.patch

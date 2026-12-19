@@ -1,0 +1,49 @@
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1548,17 +1548,19 @@
+ 				{
+ 					unsigned long long pc = get_saved_state_pc(state);
+ 					unsigned long long x16 = saved_state64(state)->x[16];
++					unsigned long long x17 = saved_state64(state)->x[17];
+ 					unsigned long long lr = saved_state64(state)->x[30];
+ 					unsigned long long sp = get_saved_state_sp(state);
+ 					uint32_t words[5] = { 0 };
+ 
+ 					(void)copyin((user_addr_t)(pc - 16), (char *)words, sizeof(words));
+-					printf("cupid-pac brk=%04x key=%s pc=%llx x16=%llx x17=%llx lr=%llx sp=%llx\n",
+-					    brk_label,
+-					    ptrauth_key_to_string((ptrauth_key)(brk_label - PTRAUTH_TRAP_START)),
+-					    pc, x16, lr, sp);
+-					printf("cupid-pac ins %08x %08x %08x %08x %08x\n",
+-					    words[0], words[1], words[2], words[3], words[4]);
++					if (pid_from_task(current_task()) == 1) {
++						panic("cupid pacbrk brk=%04x key=%s pc=0x%llx x16=0x%llx x17=0x%llx lr=0x%llx sp=0x%llx ins=%08x,%08x,%08x,%08x,%08x",
++						    brk_label,
++						    ptrauth_key_to_string((ptrauth_key)(brk_label - PTRAUTH_TRAP_START)),
++						    pc, x16, x17, lr, sp,
++						    words[0], words[1], words[2], words[3], words[4]);
++					}
+ 				}
+ 			}
+ #endif /* __has_feature(ptrauth_calls) */
+@@ -2204,6 +2206,19 @@
+ 	}
+ #endif /* HAS_MTE */
+ 
++	if (pid_from_task(current_task()) == 1 && is_saved_state64(state)) {
++		uint32_t cupid_instr = 0;
++		arm_saved_state64_t *cupid_ss = saved_state64(state);
++
++		(void)copyin((user_addr_t)get_saved_state_pc(state), (char *)&cupid_instr, sizeof(cupid_instr));
++		panic("cupid uabort exc=0x%llx code=0x%llx far=0x%llx esr=0x%llx pc=0x%llx lr=0x%llx sp=0x%llx x16=0x%llx x17=0x%llx ins=%08x",
++		    (unsigned long long)exc, (unsigned long long)codes[0], (unsigned long long)fault_addr,
++		    (unsigned long long)esr, (unsigned long long)get_saved_state_pc(state),
++		    (unsigned long long)cupid_ss->lr, (unsigned long long)get_saved_state_sp(state),
++		    (unsigned long long)cupid_ss->x[16], (unsigned long long)cupid_ss->x[17],
++		    cupid_instr);
++	}
++
+ 	exception_triage(exc, codes, numcodes);
+ 	__builtin_unreachable();
+ }

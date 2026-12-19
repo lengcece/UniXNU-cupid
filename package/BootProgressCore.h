@@ -36,8 +36,8 @@ static void bp_char(struct bp_core *s, char c) {
   s->logs[s->log_row][s->log_col] = 0;
 }
 // Logs/IRQs alone are not useful progress. Repeated I/O is activity, not proof
-// of forward progress. Diagnostic mode freezes at a bound; continuous boot
-// mode reports the same deadline without suspending the OS or its recorder.
+// of forward progress. cupid diagnostic: report the deadline without ever
+// freezing the recorder, so late launchd probes keep reaching the screen.
 static unsigned bp_poll(struct bp_core *s, unsigned now,
                          unsigned long long reads, unsigned long long verified,
                          unsigned long long failures) {
@@ -49,7 +49,6 @@ static unsigned bp_poll(struct bp_core *s, unsigned now,
   s->reason = 0;
   if (now >= s->limit) s->reason = 2; // observation deadline, not a boot verdict
   else if (now >= s->activity_at && now - s->activity_at >= s->stall) s->reason = 1;
-  if (s->reason && !s->continuous) s->frozen = 1;
   return s->reason;
 }
 #endif
