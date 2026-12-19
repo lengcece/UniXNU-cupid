@@ -1,0 +1,18 @@
+diff --git a/bsd/kern/lockdown_mode.c b/bsd/kern/lockdown_mode.c
+index 8c5b0a1..d1f3a2b 100644
+--- a/bsd/kern/lockdown_mode.c
++++ b/bsd/kern/lockdown_mode.c
+@@ -39,6 +39,13 @@ int lockdown_mode_state = 0;
+ SYSCTL_DECL(_security_mac);
+ SYSCTL_INT(_security_mac, OID_AUTO, lockdown_mode_state, CTLFLAG_RD | CTLFLAG_LOCKED, &lockdown_mode_state, 0, "Lockdown Mode state");
+ 
++/*
++ * iOS 27 libsystem_darwin reads security.mac.lockdown_mode_state_public
++ * from its dispatch_once block and aborts if sysctlbyname() fails.
++ * The 12377 source only declares security.mac.lockdown_mode_state.
++ */
++SYSCTL_INT(_security_mac, OID_AUTO, lockdown_mode_state_public, CTLFLAG_RD | CTLFLAG_LOCKED, &lockdown_mode_state, 0, "Lockdown Mode state (public)");
++
+ __startup_func
+ void
+ lockdown_mode_init(void)

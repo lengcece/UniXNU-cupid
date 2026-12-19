@@ -53,3 +53,6 @@ userfault-panic.patch
 # a per-pmap L0 shim so arm64e PAC bits start at bit 47 instead of leaking
 # into libobjc's 43-bit pointer mask; software pmap layout stays 38-bit.
 4k-pac-t0sz17-l0-shim.patch
+
+# iOS 27 libsystem_darwin aborts if security.mac.lockdown_mode_state_public is missing.
+lockdown-mode-public-sysctl.patch
