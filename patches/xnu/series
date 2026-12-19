@@ -63,3 +63,4 @@ diag-sigkill-sender.patch
 diag-csinvalid.patch
 # Diagnostic: report SIGKILL flavor/reason/return address, kill syscall caller, CS page detail.
 diag-sigkill-source.patch
+diag-fatalport-reslimit.patch

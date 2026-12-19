@@ -1,0 +1,120 @@
+diff --git a/osfmk/kern/bsd_kern.c b/osfmk/kern/bsd_kern.c
+index 70bdafc..c80287f 100644
+--- a/osfmk/kern/bsd_kern.c
++++ b/osfmk/kern/bsd_kern.c
+@@ -130,9 +130,18 @@ task_identity_token_try_sigkill(
+ 		void *p = proc_find_ident(&token->ident);
+ 
+ 		if (p) {
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++			{
++				char bp_fatal[96];
++				extern int snprintf(char *, size_t, const char *, ...);
++				extern void boot_progress_stage(const char *text);
++				snprintf(bp_fatal, sizeof(bp_fatal), "FATALPORT p=%d suppressed", token->ident.p_pid);
++				boot_progress_stage(bp_fatal);
++			}
++#else
+ 			/* trying to sigkill the proc */
+ 			psignal(p, SIGKILL);
+-
++#endif
+ 			proc_rele(p);
+ 		}
+ 	}
+diff --git a/osfmk/kern/task.c b/osfmk/kern/task.c
+index bac41b9..6dcdfc1 100644
+--- a/osfmk/kern/task.c
++++ b/osfmk/kern/task.c
+@@ -531,6 +531,7 @@ extern uint32_t proc_sdk(struct proc *);
+ extern void     proc_getexecutableuuid(void *, unsigned char *, unsigned long);
+ extern int      proc_pid(struct proc *p);
+ extern int      proc_selfpid(void);
++extern void     boot_progress_stage(const char *text);
+ extern struct proc *current_proc(void);
+ extern char     *proc_name_address(struct proc *p);
+ extern uint64_t get_dispatchqueue_offset_from_proc(void *);
+@@ -8668,6 +8669,13 @@ SENDING_NOTIFICATION__THIS_PROCESS_HAS_TOO_MANY_MACH_PORTS(task_t task, uint32_t
+ 
+ 	os_log(OS_LOG_DEFAULT, "process %s[%d] caught allocating too many mach ports. \
+ 	    Num of ports allocated %u; \n", procname, pid, current_size);
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++	{
++		char bp_res[96];
++		snprintf(bp_res, sizeof(bp_res), "RESP %s[%d] c=%u s=%u h=%u", procname, pid, current_size, soft_limit, hard_limit);
++		boot_progress_stage(bp_res);
++	}
++#endif
+ 
+ 	/* Abort the process if it has hit the system-wide limit for ipc port table size */
+ 	if (!hard_limit && !soft_limit) {
+@@ -8699,6 +8707,13 @@ SENDING_NOTIFICATION__THIS_PROCESS_HAS_TOO_MANY_MACH_PORTS(task_t task, uint32_t
+ 	kr = send_resource_violation_with_fatal_port(send_port_space_violation, task, (int64_t)current_size, (int64_t)limit, task_fatal_port, flags);
+ 	if (kr) {
+ 		os_log(OS_LOG_DEFAULT, "send_resource_violation(ports, ...): error %#x\n", kr);
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++		{
++			char bp_reserr[96];
++			snprintf(bp_reserr, sizeof(bp_reserr), "RESPERR %s[%d] kr=%x", procname, pid, kr);
++			boot_progress_stage(bp_reserr);
++		}
++#endif
+ 	}
+ 	if (task_fatal_port) {
+ 		ipc_port_release_send(task_fatal_port);
+@@ -8731,6 +8746,13 @@ SENDING_NOTIFICATION__THIS_PROCESS_HAS_TOO_MANY_KQWORKLOOPS(task_t task, int cur
+ 
+ 	os_log(OS_LOG_DEFAULT, "process %s[%d] caught allocating too many kqworkloops. \
+ 	    Num of kqworkloops allocated %u; \n", procname, pid, current_size);
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++	{
++		char bp_res[96];
++		snprintf(bp_res, sizeof(bp_res), "RESK %s[%d] c=%d s=%d h=%d", procname, pid, current_size, soft_limit, hard_limit);
++		boot_progress_stage(bp_res);
++	}
++#endif
+ 
+ 	int limit = 0;
+ 	resource_notify_flags_t flags = kRNFlagsNone;
+@@ -8753,6 +8775,13 @@ SENDING_NOTIFICATION__THIS_PROCESS_HAS_TOO_MANY_KQWORKLOOPS(task_t task, int cur
+ 	kr = send_resource_violation_with_fatal_port(send_kqworkloops_violation, task, (int64_t)current_size, (int64_t)limit, task_fatal_port, flags);
+ 	if (kr) {
+ 		os_log(OS_LOG_DEFAULT, "send_resource_violation_with_fatal_port(kqworkloops, ...): error %#x\n", kr);
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++		{
++			char bp_reserr[96];
++			snprintf(bp_reserr, sizeof(bp_reserr), "RESKERR %s[%d] kr=%x", procname, pid, kr);
++			boot_progress_stage(bp_reserr);
++		}
++#endif
+ 	}
+ 	if (task_fatal_port) {
+ 		ipc_port_release_send(task_fatal_port);
+@@ -8793,6 +8822,13 @@ SENDING_NOTIFICATION__THIS_PROCESS_HAS_TOO_MANY_FILE_DESCRIPTORS(task_t task, in
+ 
+ 	os_log(OS_LOG_DEFAULT, "process %s[%d] caught allocating too many file descriptors. \
+ 	    Num of fds allocated %u; \n", procname, pid, current_size);
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++	{
++		char bp_res[96];
++		snprintf(bp_res, sizeof(bp_res), "RESF %s[%d] c=%d s=%d h=%d", procname, pid, current_size, soft_limit, hard_limit);
++		boot_progress_stage(bp_res);
++	}
++#endif
+ 
+ 	if (hard_limit > 0) {
+ 		flags |= kRNHardLimitFlag;
+@@ -8810,6 +8846,13 @@ SENDING_NOTIFICATION__THIS_PROCESS_HAS_TOO_MANY_FILE_DESCRIPTORS(task_t task, in
+ 	kr = send_resource_violation_with_fatal_port(send_file_descriptors_violation, task, (int64_t)current_size, (int64_t)limit, task_fatal_port, flags);
+ 	if (kr) {
+ 		os_log(OS_LOG_DEFAULT, "send_resource_violation_with_fatal_port(filedesc, ...): error %#x\n", kr);
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++		{
++			char bp_reserr[96];
++			snprintf(bp_reserr, sizeof(bp_reserr), "RESFERR %s[%d] kr=%x", procname, pid, kr);
++			boot_progress_stage(bp_reserr);
++		}
++#endif
+ 	}
+ 	if (task_fatal_port) {
+ 		ipc_port_release_send(task_fatal_port);
