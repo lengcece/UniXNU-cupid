@@ -1123,6 +1123,13 @@
       "original_sha256": "1f40347ba961d532d8575e8f9b32d5eb89f80fbe604b09695fb793c9de33275e",
       "native_symbol": "__ZN12OSDictionary14iterateObjectsEU13block_pointerFbPK8OSSymbolP8OSObjectE",
       "evidence": "Pre-emptive binding for sandbox's second stubbed GOT slot at 0xfffffff0083c1df0 (original chained fixup 0x80110000042541dc resolves to 0xfffffff00b2581dc; IOAVFamily and IOHIDFamily also call it). The 172-byte body iterates the dictionary's entry array, invokes the block invoke pointer at block+0x10 with (block, key, value), detects mutation via the dictionary generation, and returns whether every callback returned true. That is the block overload OSDictionary::iterateObjects, native 0xfffffff0079404ac. Source: libkern/c++/OSDictionary.cpp."
+    },
+    {
+      "original": "0xfffffff00ac20880",
+      "original_size": 144,
+      "original_sha256": "95f78f4261fb7561eae6e3adc55c46c809d4445849740d22d1314a6902a9176d",
+      "native_symbol": "_task_reference_external",
+      "evidence": "Follows task_deallocate_grp as in task_ref.c: NULL check, task_require (the proc that precedes the task must be in zone 0x1a), then an atomic increment of the task refcount (+0x10) with the os_ref overflow check, which is task_reference_external without reference groups. No symbol in the original image; CoreAnalyticsFamily, IOGPUFamily, IOHIDFamily, IOReportFamily and IOSurface call it (kext task_reference). Retargeted from the iPad 24A446 fixture by exact function hash."
     }
   ],
   "data": [
