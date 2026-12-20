@@ -6,5 +6,8 @@
     "03-fuxi-dyld-pager-source-release.patch",
     "04-fuxi-staged-apps-union.patch"
   ],
-  "device_patch": "device.patch"
+  "device_patch": "device.patch",
+  "kernel_args_append": [
+    "vm_compressor=2"
+  ]
 }

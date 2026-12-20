@@ -9,6 +9,7 @@ Variant layout (under variants/<name>/):
 This keeps baseline builds byte-identical when matrix.variant == "baseline".
 """
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -40,6 +41,23 @@ def main() -> int:
             print(f"device patch failed: {patch_path}\n{r.stderr}", file=sys.stderr)
             return 1
         print(f"applied device patch {device_patch}")
+
+    for arg in config.get("kernel_args_append", []):
+        board = ROOT / "board.toml"
+        data = board.read_bytes()
+        match = re.search(rb"(?m)^kernel_args = \[[^\r\n]*\]", data)
+        if not match:
+            print("kernel_args line not found in board.toml", file=sys.stderr)
+            return 1
+        line = match.group(0)
+        encoded = arg.encode()
+        if f'"{arg}"'.encode() not in line:
+            if not line.endswith(b"]"):
+                print("unexpected kernel_args line ending", file=sys.stderr)
+                return 1
+            line = line[:-1] + b', "' + encoded + b'"]'
+            board.write_bytes(data[:match.start()] + line + data[match.end():])
+            print(f"appended kernel arg {arg}")
 
     xnu_patches = config.get("xnu_patches", [])
     if xnu_patches:
