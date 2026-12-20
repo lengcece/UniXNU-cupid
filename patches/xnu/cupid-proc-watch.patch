@@ -77,7 +77,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
 --- a/bsd/kern/kern_exit.c
 +++ b/bsd/kern/kern_exit.c
-@@ -1899,9 +1899,11 @@
+@@ -1899,7 +1899,9 @@
  	task_t task = proc_task(p);
  
  
@@ -91,5 +91,4 @@ diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
 +		    p->p_exit_reason ? p->p_exit_reason->osr_namespace : 0,
 +		    p->p_exit_reason ? p->p_exit_reason->osr_code : 0);
 +	}
- 	if (p->p_crash_behavior != 0 || p == initproc) {
- 		proc_handle_critical_exit(p, rv);
++
