@@ -1,36 +1,36 @@
 {
-  "run_id": "50613295999",
+  "run_id": "50622367814",
   "conclusion": "success",
-  "updated": "2026-12-20T10:50:15Z",
+  "updated": "2026-12-20T12:22:59Z",
   "artifacts": [
     {
-      "name": "cupid-data-seed",
-      "size": 610420,
-      "id": 17362270301,
+      "name": "cupid-bootimg-macos-26",
+      "size": 57462462,
+      "id": 17365442158,
       "expired": false
     },
     {
       "name": "cupid-ios27-kernel-logs",
-      "size": 201754,
-      "id": 17361961688,
+      "size": 202067,
+      "id": 17365422328,
+      "expired": false
+    },
+    {
+      "name": "cupid-native-symbols",
+      "size": 13706951,
+      "id": 17365262928,
+      "expired": false
+    },
+    {
+      "name": "cupid-data-seed",
+      "size": 610420,
+      "id": 17365128452,
       "expired": false
     },
     {
       "name": "cupid-kernel-diag",
       "size": 1168,
-      "id": 17361722693,
-      "expired": false
-    },
-    {
-      "name": "cupid-native-symbols",
-      "size": 13706238,
-      "id": 17361528776,
-      "expired": false
-    },
-    {
-      "name": "cupid-bootimg-macos-26",
-      "size": 57461596,
-      "id": 17361493148,
+      "id": 17364973950,
       "expired": false
     }
   ]
