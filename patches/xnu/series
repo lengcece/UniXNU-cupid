@@ -67,3 +67,7 @@ diag-fatalport-reslimit.patch
 
 # Diagnostic: keep GUI/backboard process events and abnormal exits visible on the progress page.
 cupid-proc-watch.patch
+
+# iOS 27 libsystem passes a 0x100-byte _posix_spawnattr; convert its shifted
+# post-launch_type fields so daemons are not killed for too many kqworkloops.
+darwin26-posix-spawn-attr.patch
