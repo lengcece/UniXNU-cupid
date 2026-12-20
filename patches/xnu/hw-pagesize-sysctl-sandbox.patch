@@ -1,9 +1,9 @@
 diff --git a/bsd/kern/kern_newsysctl.c b/bsd/kern/kern_newsysctl.c
-index 20d071c..7b0e929 100644
+index ff486e9..b06c049 100644
 --- a/bsd/kern/kern_newsysctl.c
 +++ b/bsd/kern/kern_newsysctl.c
-@@ -1920,7 +1920,13 @@ found:
- 	lck_rw_done(&sysctl_geometry_lock);
+@@ -1929,7 +1929,13 @@ found:
+ 	    unlocked_node_found);
  
  #if CONFIG_MACF
 -	if (!from_kernel) {
