@@ -24,6 +24,11 @@ extern unsigned int vm_page_free_count;
 extern volatile uint64_t native_ufs_block_reads;
 extern volatile uint64_t native_ufs_verified_blocks;
 extern volatile uint64_t native_ufs_block_failures;
+extern char boot_progress_ext[8][48];
+extern volatile int sheng_watchdog_policy_status;
+extern volatile uint32_t native_keyevents_stage;
+extern volatile int native_keyevents_status;
+extern volatile uint32_t native_keyevents_refused_opens;
 
 struct bp_panic_info boot_progress_panic_vinfo;
 char boot_progress_panic_text[2048];
@@ -95,6 +100,12 @@ draw(unsigned now)
 		}
 		bp_line(&display, 10 + i, state.logs[index], 0xffc0c0c0);
 	}
+	snprintf(row, sizeof(row), "watchdog_policy=%d AKS stage=%u status=0x%x refused=%u",
+	    sheng_watchdog_policy_status, native_keyevents_stage,
+	    (unsigned)native_keyevents_status, native_keyevents_refused_opens);
+	bp_line(&display, 26, row, 0xff00ffff);
+	bp_line(&display, 27, boot_progress_ext[0], 0xff00ffff);
+	bp_line(&display, 28, boot_progress_ext[1], 0xff00ffff);
 }
 
 static void

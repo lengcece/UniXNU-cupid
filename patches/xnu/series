@@ -71,3 +71,7 @@ cupid-proc-watch.patch
 # iOS 27 libsystem passes a 0x100-byte _posix_spawnattr; convert its shifted
 # post-launch_type fields so daemons are not killed for too many kqworkloops.
 darwin26-posix-spawn-attr.patch
+
+# WebKit GPU process sandbox asks hw.pagesize (getpagesize/sysconf) through sysctl;
+# allow that read so userspace does not size mappings with a -1 page size.
+hw-pagesize-sysctl-sandbox.patch
