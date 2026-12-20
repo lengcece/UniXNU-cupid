@@ -1,24 +1,24 @@
 {
-  "run_id": "50602824789",
+  "run_id": "50603374602",
   "conclusion": "failure",
-  "updated": "2026-12-20T08:42:56Z",
+  "updated": "2026-12-20T08:49:17Z",
   "artifacts": [
     {
-      "name": "cupid-data-seed",
-      "size": 610420,
-      "id": 17357020396,
+      "name": "cupid-native-symbols",
+      "size": 13324875,
+      "id": 17356713083,
       "expired": false
     },
     {
       "name": "cupid-ios27-kernel-logs",
-      "size": 142038,
-      "id": 17356920694,
+      "size": 142037,
+      "id": 17356547586,
       "expired": false
     },
     {
-      "name": "cupid-native-symbols",
-      "size": 13324875,
-      "id": 17356761131,
+      "name": "cupid-data-seed",
+      "size": 610420,
+      "id": 17356542618,
       "expired": false
     }
   ]
