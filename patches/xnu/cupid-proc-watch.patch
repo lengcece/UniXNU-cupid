@@ -77,18 +77,17 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
 --- a/bsd/kern/kern_exit.c
 +++ b/bsd/kern/kern_exit.c
-@@ -1899,7 +1899,9 @@
+@@ -1899,7 +1899,10 @@
  	task_t task = proc_task(p);
  
  
 -	boot_progress_exit(proc_getpid(p),p->p_name,rv,
 -	    p->p_exit_reason ? p->p_exit_reason->osr_namespace : 0,
 -	    p->p_exit_reason ? p->p_exit_reason->osr_code : 0);
--
 +	if (cupid_watch_name(p->p_name) || rv != 0 ||
 +	    p->p_exit_reason != NULL || p->p_crash_behavior != 0) {
 +		boot_progress_exit(proc_getpid(p),p->p_name,rv,
 +		    p->p_exit_reason ? p->p_exit_reason->osr_namespace : 0,
 +		    p->p_exit_reason ? p->p_exit_reason->osr_code : 0);
 +	}
-+
+ 
