@@ -1,0 +1,10 @@
+{
+  "description": "runtime + vm_compressor=2 (no swapfile, fewer UFS writes)",
+  "xnu_patches": [
+    "01-fuxi-bindfs-dataprotect.patch",
+    "02-fuxi-dataprotect-create.patch",
+    "03-fuxi-dyld-pager-source-release.patch",
+    "04-fuxi-staged-apps-union.patch"
+  ],
+  "device_patch": "device.patch"
+}

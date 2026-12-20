@@ -1,0 +1,10 @@
+{
+  "description": "fuxi post-bringup runtime fixes: bindfs vget + data-protection class, 16 KiB dyld pager, staged apps union + LaunchServices rebuild, expanded lite job list",
+  "xnu_patches": [
+    "01-fuxi-bindfs-dataprotect.patch",
+    "02-fuxi-dataprotect-create.patch",
+    "03-fuxi-dyld-pager-source-release.patch",
+    "04-fuxi-staged-apps-union.patch"
+  ],
+  "device_patch": "device.patch"
+}

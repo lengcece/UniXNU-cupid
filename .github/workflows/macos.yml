@@ -7,6 +7,11 @@ name: macOS kernel build
 
 on:
   workflow_dispatch:
+    inputs:
+      variant_matrix:
+        description: 'Candidate matrix JSON (e.g. {"include":[{"image":"macos-26","variant":"runtime"}]}); empty builds baseline'
+        required: false
+        default: ''
   # The arm64 image is often cancelled for capacity (not acquired in 15 min). A scheduled run keeps
   # retrying without anyone pushing; the guard step below cancels it when it is not needed.
   schedule:
@@ -24,6 +29,7 @@ on:
       - "patches/**"
       - "scripts/**"
       - "firmware/**"
+      - "variants/**"
       - ".github/workflows/macos.yml"
 
 permissions:
@@ -48,7 +54,7 @@ jobs:
     timeout-minutes: 360
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON('{"image":["macos-26"]}') }}
+      matrix: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.variant_matrix != '' && inputs.variant_matrix || '{"include":[{"image":"macos-26","variant":"baseline"}]}') }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       UNIXNU_DEVICE: ${{ github.workspace }}/device
@@ -92,6 +98,10 @@ jobs:
         with:
           path: device
           persist-credentials: false
+
+      - name: Apply candidate variant
+        if: matrix.variant != 'baseline'
+        run: python3 device/scripts/apply-variant.py "${{ matrix.variant }}"
 
       - name: Check out UniXNU
         uses: actions/checkout@v4
@@ -312,9 +322,9 @@ jobs:
           path: |
             UniXNU/out/cupid/ios-27.0.1-24A446/cupid_ios27/tree/build
             UniXNU/out/cupid/ios-27.0.1-24A446/cupid_ios27/tree/.cache/fakeroot
-          key: cupid-xnu-v4-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/profiles/**','device/scripts/**','device/feeds.toml') }}-${{ steps.data-bind.outputs.uuid }}-${{ steps.unixnu-rev.outputs.rev }}-${{ github.sha }}
+          key: cupid-xnu-v5-${{ matrix.variant }}-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/profiles/**','device/scripts/**','device/feeds.toml','device/variants/**') }}-${{ steps.data-bind.outputs.uuid }}-${{ steps.unixnu-rev.outputs.rev }}-${{ github.sha }}
           restore-keys: |
-            cupid-xnu-v4-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/profiles/**','device/scripts/**','device/feeds.toml') }}-${{ steps.data-bind.outputs.uuid }}-${{ steps.unixnu-rev.outputs.rev }}-
+            cupid-xnu-v5-${{ matrix.variant }}-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/profiles/**','device/scripts/**','device/feeds.toml','device/variants/**') }}-${{ steps.data-bind.outputs.uuid }}-${{ steps.unixnu-rev.outputs.rev }}-
 
       - name: Install the XnuPrelink reviewed symbols
         working-directory: UniXNU
@@ -463,13 +473,13 @@ jobs:
           path: |
             UniXNU/out/cupid/ios-27.0.1-24A446/cupid_ios27/tree/build
             UniXNU/out/cupid/ios-27.0.1-24A446/cupid_ios27/tree/.cache/fakeroot
-          key: cupid-xnu-v4-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/profiles/**','device/scripts/**','device/feeds.toml') }}-${{ steps.data-bind.outputs.uuid }}-${{ steps.unixnu-rev.outputs.rev }}-${{ github.sha }}
+          key: cupid-xnu-v5-${{ matrix.variant }}-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/profiles/**','device/scripts/**','device/feeds.toml','device/variants/**') }}-${{ steps.data-bind.outputs.uuid }}-${{ steps.unixnu-rev.outputs.rev }}-${{ github.sha }}
 
       - name: Upload the native symbols
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cupid-native-symbols
+          name: cupid-native-symbols${{ matrix.variant != 'baseline' && format('-{0}', matrix.variant) || '' }}
           path: |
             UniXNU/out/cupid/*/*/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf
             UniXNU/out/cupid/*/*/tree/build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf
@@ -500,7 +510,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cupid-kernel-diag
+          name: cupid-kernel-diag${{ matrix.variant != 'baseline' && format('-{0}', matrix.variant) || '' }}
           path: ${{ runner.temp }}/kernel-diag.txt
           if-no-files-found: warn
           retention-days: 7
@@ -516,9 +526,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: UniXNU/out/cupid/ios-27.0.1-24A446/cupid_ios27/package
-          key: cupid-pkg-v1-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/scripts/**','device/profiles/**') }}-${{ steps.unixnu-rev.outputs.rev }}-${{ github.sha }}
+          key: cupid-pkg-v2-${{ matrix.variant }}-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/scripts/**','device/profiles/**','device/variants/**') }}-${{ steps.unixnu-rev.outputs.rev }}-${{ github.sha }}
           restore-keys: |
-            cupid-pkg-v1-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/scripts/**','device/profiles/**') }}-${{ steps.unixnu-rev.outputs.rev }}-
+            cupid-pkg-v2-${{ matrix.variant }}-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/scripts/**','device/profiles/**','device/variants/**') }}-${{ steps.unixnu-rev.outputs.rev }}-
 
       - name: Build the package
         id: package
@@ -532,16 +542,16 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: UniXNU/out/cupid/ios-27.0.1-24A446/cupid_ios27/package
-          key: cupid-pkg-v1-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/scripts/**','device/profiles/**') }}-${{ steps.unixnu-rev.outputs.rev }}-${{ github.sha }}
+          key: cupid-pkg-v2-${{ matrix.variant }}-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/scripts/**','device/profiles/**','device/variants/**') }}-${{ steps.unixnu-rev.outputs.rev }}-${{ github.sha }}
 
       - name: Restore the firmware build cache
         id: firmware-cache
         uses: actions/cache/restore@v4
         with:
           path: uefi-sheng/Build
-          key: cupid-fw-v1-${{ hashFiles('device/firmware/**','device/package/**','device/board.toml','device/scripts/**') }}-${{ steps.uefi-rev.outputs.rev }}-${{ github.sha }}
+          key: cupid-fw-v2-${{ matrix.variant }}-${{ hashFiles('device/firmware/**','device/package/**','device/board.toml','device/scripts/**','device/variants/**') }}-${{ steps.uefi-rev.outputs.rev }}-${{ github.sha }}
           restore-keys: |
-            cupid-fw-v1-${{ hashFiles('device/firmware/**','device/package/**','device/board.toml','device/scripts/**') }}-${{ steps.uefi-rev.outputs.rev }}-
+            cupid-fw-v2-${{ matrix.variant }}-${{ hashFiles('device/firmware/**','device/package/**','device/board.toml','device/scripts/**','device/variants/**') }}-${{ steps.uefi-rev.outputs.rev }}-
 
       - name: Build the firmware
         id: firmware
@@ -555,7 +565,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: uefi-sheng/Build
-          key: cupid-fw-v1-${{ hashFiles('device/firmware/**','device/package/**','device/board.toml','device/scripts/**') }}-${{ steps.uefi-rev.outputs.rev }}-${{ github.sha }}
+          key: cupid-fw-v2-${{ matrix.variant }}-${{ hashFiles('device/firmware/**','device/package/**','device/board.toml','device/scripts/**','device/variants/**') }}-${{ steps.uefi-rev.outputs.rev }}-${{ github.sha }}
 
       - name: Extract the OS trust caches
         working-directory: UniXNU
@@ -600,7 +610,7 @@ jobs:
         if: always() && steps.bootimg.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: cupid-bootimg-${{ matrix.image }}
+          name: cupid-bootimg-${{ matrix.image }}${{ matrix.variant != 'baseline' && format('-{0}', matrix.variant) || '' }}
           path: |
             UniXNU/out/cupid/*/*/boot/boot.img
             UniXNU/out/cupid/*/*/payload/payload.img
@@ -618,7 +628,7 @@ jobs:
         if: always() && steps.data.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: cupid-data-seed
+          name: cupid-data-seed${{ matrix.variant != 'baseline' && format('-{0}', matrix.variant) || '' }}
           path: |
             UniXNU/build/cupid-data.dbr
             UniXNU/build/cupid-data.dbr.json
@@ -639,7 +649,7 @@ jobs:
         if: always() && steps.status.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: cupid-ios27-kernel-logs
+          name: cupid-ios27-kernel-logs${{ matrix.variant != 'baseline' && format('-{0}', matrix.variant) || '' }}
           path: ${{ runner.temp }}/logs/*
           if-no-files-found: warn
           retention-days: 7
@@ -655,6 +665,8 @@ jobs:
         run: |
           {
             echo "## cupid / iOS 27.0.1 (24A446, arm64e)"
+            echo
+            echo "variant: ${{ matrix.variant }}"
             echo
             echo "| Step | Result |"
             echo "| --- | --- |"

@@ -1,0 +1,5 @@
+{
+  "description": "expanded lite job list + vm_compressor=2, no XNU changes",
+  "xnu_patches": [],
+  "device_patch": "device.patch"
+}
