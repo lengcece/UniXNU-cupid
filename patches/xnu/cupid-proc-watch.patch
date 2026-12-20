@@ -1,0 +1,95 @@
+diff --git a/osfmk/kern/boot_progress.h b/osfmk/kern/boot_progress.h
+--- a/osfmk/kern/boot_progress.h
++++ b/osfmk/kern/boot_progress.h
+@@ -3,3 +3,32 @@
+ #define XNU_BOOT_PROGRESS_H
+ #include <stdint.h>
++static inline int
++cupid_watch_prefix(const char *s, const char *p)
++{
++	if (s == 0) {
++		return 0;
++	}
++	while (*p != '\0') {
++		if (*s != *p) {
++			return 0;
++		}
++		s++;
++		p++;
++	}
++	return 1;
++}
++static inline int
++cupid_watch_name(const char *s)
++{
++	return cupid_watch_prefix(s, "SpringBoard") ||
++	    cupid_watch_prefix(s, "backboardd") ||
++	    cupid_watch_prefix(s, "runningboardd") ||
++	    cupid_watch_prefix(s, "launchd") ||
++	    cupid_watch_prefix(s, "WindowServer") ||
++	    cupid_watch_prefix(s, "loginwindow") ||
++	    cupid_watch_prefix(s, "FrontBoard") ||
++	    cupid_watch_prefix(s, "BoardServices") ||
++	    cupid_watch_prefix(s, "assertiond") ||
++	    cupid_watch_prefix(s, "watchdogd");
++}
+ #if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -1343,8 +1343,12 @@
+ 	/*
+ 	 * Actually load the image file we previously decided to load.
+ 	 */
+-	boot_progress_process_stage(proc_getpid(p),p->p_name,"exec load_machfile enter");
++	if (cupid_watch_name(p->p_name)) {
++		boot_progress_process_stage(proc_getpid(p),p->p_name,"exec load_machfile enter");
++	}
+ 	lret = load_machfile(imgp, mach_header, thread, &map, &load_result);
+-	boot_progress_process_stage(proc_getpid(p),p->p_name,"exec load_machfile returned");
++	if (lret != LOAD_SUCCESS || cupid_watch_name(p->p_name)) {
++		boot_progress_process_stage(proc_getpid(p),p->p_name,"exec load_machfile returned");
++	}
+ 	if (lret != LOAD_SUCCESS) {
+ 		error = load_return_to_errno(lret);
+@@ -8053,9 +8053,19 @@
+ 		 * state.
+ 		 */
+ 
+-		boot_progress_process_stage(proc_getpid(p),p->p_name,"exec process signature enter");
++		if (cupid_watch_name(p->p_name)) {
++			boot_progress_process_stage(proc_getpid(p),p->p_name,"exec process signature enter");
++		}
+ 		error = proc_process_signature(p, &signature_failure_reason);
+-		boot_progress_process_stage(proc_getpid(p),p->p_name,error ? "exec process signature REFUSED" : "exec process signature accepted");
++		{
++			static unsigned int cupid_sig_seq;
++
++			if (error || cupid_watch_name(p->p_name) ||
++			    (++cupid_sig_seq % 64u) == 0u) {
++				boot_progress_process_stage(proc_getpid(p),p->p_name,error ?
++				    "exec process signature REFUSED" : "exec process signature accepted");
++			}
++		}
+ 	}
+ 
+ 	if (0 == error) {
+diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -1899,9 +1899,11 @@
+ 	task_t task = proc_task(p);
+ 
+ 
+-	boot_progress_exit(proc_getpid(p),p->p_name,rv,
+-	    p->p_exit_reason ? p->p_exit_reason->osr_namespace : 0,
+-	    p->p_exit_reason ? p->p_exit_reason->osr_code : 0);
+-
++	if (cupid_watch_name(p->p_name) || rv != 0 ||
++	    p->p_exit_reason != NULL || p->p_crash_behavior != 0) {
++		boot_progress_exit(proc_getpid(p),p->p_name,rv,
++		    p->p_exit_reason ? p->p_exit_reason->osr_namespace : 0,
++		    p->p_exit_reason ? p->p_exit_reason->osr_code : 0);
++	}
+ 	if (p->p_crash_behavior != 0 || p == initproc) {
+ 		proc_handle_critical_exit(p, rv);
