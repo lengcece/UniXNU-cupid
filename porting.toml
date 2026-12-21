@@ -442,6 +442,8 @@ paths = [
     "package/ArmSmmu4K/**",
     "scripts/*adreno*",
     "scripts/*gpu*",
+    "scripts/gen-accelerator-abi-d94ap.py",
+    "scripts/data/ioaccelerator-base-abi-d94ap.json",
 ]
 inputs = [
     "Adreno 730 at 0x3d00000, GMU 730.1 at 0x3d6a000, GPU SMMU 0x3da0000, signed ZAP firmware and GPU votes.",
@@ -463,7 +465,7 @@ completion = [
     "GPU submissions complete, fences are correct, a known image renders and Metal presents it.",
 ]
 limits = [
-    "Adreno 730 driver archive staged host-side only (compile-first: placeholder firmware, accelerator entry points stubbed until the d94ap ABI record exists). No Xiaomi vendor GPU firmware and no d94ap GPU ABI record yet; gts8wifi's macOS/iPadOS validation is SM8450 A730 but not this iOS 27 24A446 kernelcache.",
+    "Adreno 730 driver archive staged host-side only (compile-first: placeholder firmware until the Xiaomi vendor blobs are extracted). The d94ap IOAcceleratorES ABI record is generated statically by scripts/gen-accelerator-abi-d94ap.py from the stripped kernelcache: gMetaClass 0xfffffff00b952818, vtable 0xfffffff0082984a0 (168 entries, overrides [0,1,7] vs IOService vtable 0xfffffff007e89630), constructors 0xfffffff00a04e610/0xfffffff00a04e648, D2 0xfffffff00a04e680, getter 0xfffffff00a04e6f0, collection_slide 0x0. gts8wifi's macOS/iPadOS validation is SM8450 A730 but not this iOS 27 24A446 kernelcache.",
 ]
 next_action = [
     "Extract gmu_gen70000.bin, a730_sqe.fw and a730_zap.elf/.mbn from the Xiaomi 12 stock firmware vendor image, re-pin Gts8GmuSource.h with scripts/cupid-gpu-firmware-pin.py, and generate the d94ap IOAcceleratorES ABI record (kernelcache fa07057b) for NativeAdrenoAccelerator.",

@@ -1,0 +1,30 @@
+{
+  "kernelcache_sha256": "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95",
+  "collection_slide": "0x0",
+  "metaclass": "0xfffffff00b952818",
+  "instance_bytes": 136,
+  "virtual_entries": 168,
+  "operational_overrides": [],
+  "metadata_overrides": [
+    0,
+    1,
+    7
+  ],
+  "protected_compatible_constructor_aliases": [
+    "0xfffffff00a04e610",
+    "0xfffffff00a04e648"
+  ],
+  "nondeleting_destructor": "0xfffffff00a04e680",
+  "get_meta_class": "0xfffffff00a04e6f0",
+  "vptr": "0xfffffff0082984a0",
+  "vtable_symbol": "0xfffffff008298490",
+  "ioservice_vtable": "0xfffffff007e89630",
+  "ioservice_g_meta_class": "0xfffffff00b794498",
+  "original_entry_sha256": {
+    "0xfffffff00a04e610": "74ced61521c94161f5a3ad1989711be8129c17df266c890f9b777383664dc879",
+    "0xfffffff00a04e648": "8132cabb468b5f92b0f77f1c699540446f6f670cb30cf72d5c213f1aa51e10a1",
+    "0xfffffff00a04e680": "db84f98efce50cb05f2bb23557156090235333e728736c551d4d4bb3693a992a",
+    "0xfffffff00a04e6f0": "f0d146e62735fd1b8a52b362a5cd1b2d3d3b23b240cef4215f2a8541a98149e5"
+  },
+  "evidence": "Stripped d94ap iOS 27 fileset kernelcache static derivation (LC_SYMTAB nsyms=0): IOGPUFamily static initializer referencing name at 0xfffffff00a053404 passes \"IOAcceleratorES\" (0xfffffff00799448d), superclass gMetaClass 0xfffffff00b794498 (IOService, GOT-loaded) and size 0x88 to OSMetaClass ctor to construct gMetaClass 0xfffffff00b952818; getMetaClass 0xfffffff00a04e6f0 (adrp/add/ret) returns it; 168-entry vtable at 0xfffffff0082984a0 (symbol 0xfffffff008298490, address point 0xfffffff0082984a0) matches IOService vtable 0xfffffff007e89630 at every slot except [0,1,7] and has 24 zero bytes after slot 167; slot0 destructor 0xfffffff00a04e688, slot1 0xfffffff00a04e690, non-deleting destructor 0xfffffff00a04e680 tail-call IOService::~IOService via stub 0xfffffff00a061d50; two constructors at 0xfffffff00a04e610 and 0xfffffff00a04e648 call IOService::IOService(OSMetaClass const*) (GOT target 0xfffffff00b2e3220) and store signed vptr 0xfffffff0082984a0. collection_slide=0x0 puts the metaclass at the final kernel VA 0xfffffff00b952818."
+}
