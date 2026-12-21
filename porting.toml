@@ -53,6 +53,7 @@ findings = [
     "The workflow applies patches/darwinboot/0001 inside the DarwinBoot submodule after the kernel step has fetched it, so the firmware build sees the window diagnostics.",
     "notes/pac-trap-2026-11-07.md records the first XNU start and the Gunyah trap on the EL1 PAC key write; the next image disables the key-programming block.",
     "The panic instruction was decoded as 0xd51be228 (msr CNTP_CTL_EL0), not PAC: the screen wrapped instr=d5 onto the next line. The timer is the current blocker; the record was corrected.",
+    "GPU baseline (gpu-port-baseline, 3b2c0a8): board.toml selects ArmSmmu4K/AdrenoFirmware/AdrenoPM4, appends the build-cupid-adreno730.py archive and the sheng-gpu-addon=1/gts8-gpu=10/gpu-owned-coherent=1/gts8-gpu-stop=0 boot args; configs/cupid_ios27_defconfig sets CONFIG_XNU_NATIVE_ADRENO=y so build-xnu-4k-baseline.sh force-loads build/adreno740/libAdreno740.a (the A730 archive, compile-first with placeholder firmware and stubbed accelerator entry points).",
     "The macOS workflow uploads cupid-native-symbols (unstripped native kernel, kernel.json and kernel.map.json) so an unmatched target can be reviewed against real symbols offline.",
     "The iOS 27 kernel passes every remaining import stub and reaches BSD init. It now panics in IOKitBSDInit.cpp \"Failed to mount root device\": no IOMedia carries the iOS 27 OS volume UUID. CONFIG_XNU_NATIVE_UFS is not set, package/Sm8450Ufs is only headers plus a host test, and the iOS 27 SHNGROOT userdata image is not installed. notes/ROOT-UFS.md records the milestone; patches/xnu/ufs-probe.patch reports the SM8450 GCC/UFSHCI state read-only.",
 ]
@@ -106,6 +107,7 @@ findings = [
     "The memory and configuration maps are copied from the SM8450 ingres platform (same DRAM base, FD window and SoC carveouts) and are REQUIRED to be replaced with cupid's stock uefiplat.cfg.",
     "The minimal configuration deliberately omits Binaries/cupid, so no stock vendor module is needed to build the firmware volume; vendor clocks, UFS, USB, charger and the stock display chain are a later CUPID_VENDOR_HW = 1 step.",
     "The stock splash_region (0xb8000000 + 0x2b00000) is present in waipio display DTSI and is assumed in the payload and boot image.",
+    "scripts/cupid-gpu-firmware-pin.py touches GPU firmware inputs that scripts/*firmware* owns: once gmu_gen70000.bin, a730_sqe.fw and a730_zap.elf/.mbn are extracted from the Xiaomi 12 stock firmware, it rewrites the GMU length and SHA-256 in package/adreno/Gts8GmuSource.h so ShengGmuFirmware accepts cupid's image instead of gts8wifi's Tab S8 image. No firmware is committed or added to the UEFI volume.",
 ]
 completion = [
     "Firmware image builds, enters UniXNU, publishes the framebuffer and preserves documented reservations.",
@@ -253,6 +255,7 @@ procedure = [
 ]
 findings = [
     "The stock bootloader memory layout has not been measured on cupid; the sheng/ishtar windows are 4.75 GiB and 9 GiB on different boards and are not evidence for this one.",
+    "package/ArmSmmu4K is the board copy of the ArmSmmu4K kit: ArmSmmu4KStreams.c adds the stream-match mask global (0x400 for the SM8450 GPU/GMU iommus) and only that file differs from the builder kit pin. It is compiled into the GPU archive and recorded under the gpu area; the memory area's package/*Smmu* pattern also owns the path.",
 ]
 completion = [
     "Every handoff region is accounted for and DMA engines access only allocated ranges with the documented cache policy.",
@@ -279,6 +282,7 @@ components = [
     "RamBlock",
     "VirtioMmioBlock",
     "VerifiedRoot",
+    "AppleKeyStoreState",
 ]
 paths = [
     "drivers/**",
@@ -311,6 +315,7 @@ findings = [
     "The cupid source-storage archive is minimal: package/sheng-full keeps the full sheng BootLog/BootUiTraceProbe/BootDiagExport/BootProcess*/Wifi/Bluetooth sources, and the top-level package files are stubs because those objects take addresses of weak imports from sheng components cupid does not select (armcpu_spi_*, sheng_pmu_fixup, native_adreno_*, native_gop_*, native_legacy_*, native_touch_*, cs_*, vt_*, sheng_idle_*, ml_static_mfree_prepare). On arm64e an address of a weak import is a hard authenticated-pointer link error, so SourceStorage.cpp supplies a refusing armcpu_spi_mask (the base ArmCpu already defines armcpu_spi_attach) and ml_static_mfree_prepare definitions and NativeUfs defines native_ufs_block_authenticates for the unverified build. log=1 is unavailable until the log window and board pages are ported.",
     "The first cupid root bring-up is unverified: scripts/policies/ipados-27.0.1-24A446/{OS,SystemOS} are dummy 544-byte manifests with the real image digest and a placeholder 395-byte anchor, only to satisfy the builder's digest/volume checks. NativeUfs.cpp and SourceRootPolicies.cpp force NATIVE_VERIFIED_BLOCK=0, so the signatures are never read and source windows publish without owner policy tables. Replace them with real owner-signed policies before treating verification as a security boundary.",
     "Archive wiring: CONFIG_XNU_NATIVE_UFS=y force-loads build/sheng-ufs/libShengUfs.a (the source-storage script writes that path); the board archives list needs component:ShengUfs and component:RamBlock (the runtime compiles drivers/RamBlock/NativeRamBlock.cpp, so RamBlock must be selected for its tree link); CONFIG_XNU_EXTRA_LD_ARCHIVES must stay unset or the same objects link twice. The policy directory is named ipados-27.0.1-24A446 because the builder globs scripts/policies/*24A446 and the assembled tree already has UniXNU's own directory of that name; a second name would make the component build ambiguous. Boot args are native-source-storage=1 native-ufs-root=1.",
+    "AppleKeyStoreState is recorded here because its state and selector handling persists with the Data volume's keystore state; the board's component:AppleKeyStoreState archive entry is unchanged. It was listed in board.toml without an owning area until the GPU baseline push made porting-record report it.",
 ]
 completion = [
     "Device: GCC and UFSHCI adopt the firmware state, SSU/TUR and READ(10) succeed with the 0xe0 SMMU stream, and the GPT/userdata LBA 3170304 is readable. Root: the SHNGROOT windows publish and the APFS OS volume mounts.",
@@ -424,12 +429,19 @@ evidence = []
 [[area]]
 id = "gpu"
 status = "planned"
-components = []
+components = [
+    "ArmSmmu4K",
+    "AdrenoFirmware",
+    "AdrenoPM4",
+]
 paths = [
     "package/*Gpu*",
     "package/*Gmu*",
     "package/*Adreno*",
+    "package/adreno/**",
+    "package/ArmSmmu4K/**",
     "scripts/*adreno*",
+    "scripts/*gpu*",
 ]
 inputs = [
     "Adreno 730 at 0x3d00000, GMU 730.1 at 0x3d6a000, GPU SMMU 0x3da0000, signed ZAP firmware and GPU votes.",
@@ -437,7 +449,7 @@ inputs = [
 ]
 configuration = [
     "sm8450.dtsi describes GPU/GMU/SMMU; all nodes are disabled.",
-    "CONFIG_XNU_NATIVE_ADRENO must stay unset: the catalog's Adreno740 driver targets a different generation.",
+    "CONFIG_XNU_NATIVE_ADRENO=y force-loads build/adreno740/libAdreno740.a. The archive is the Adreno 730 bring-up ported from UniXNU-gts8wifi (package/adreno, package/ArmSmmu4K, package/Gts8GpuProbe.cpp, scripts/build-cupid-adreno730.py), not the SM8550 Adreno740 driver.",
 ]
 procedure = [
     "Add an Adreno730 component (or parametrise Adreno740 by GPU id), its GMU command database and votes.",
@@ -451,12 +463,16 @@ completion = [
     "GPU submissions complete, fences are correct, a known image renders and Metal presents it.",
 ]
 limits = [
-    "No Adreno 730 driver and no d94ap GPU ABI record.",
+    "Adreno 730 driver archive staged host-side only (compile-first: placeholder firmware, accelerator entry points stubbed until the d94ap ABI record exists). No Xiaomi vendor GPU firmware and no d94ap GPU ABI record yet; gts8wifi's macOS/iPadOS validation is SM8450 A730 but not this iOS 27 24A446 kernelcache.",
 ]
 next_action = [
-    "Inventory the Adreno 730 firmware and GMU register map from the vendor kernel, then scope an Adreno730 component.",
+    "Extract gmu_gen70000.bin, a730_sqe.fw and a730_zap.elf/.mbn from the Xiaomi 12 stock firmware vendor image, re-pin Gts8GmuSource.h with scripts/cupid-gpu-firmware-pin.py, and generate the d94ap IOAcceleratorES ABI record (kernelcache fa07057b) for NativeAdrenoAccelerator.",
 ]
-evidence = []
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/build-cupid-adreno730.py"
+result = "Compile-first A730 archive recipe: 20 driver objects plus generated firmware placeholders and weak stubs produce build/adreno740/libAdreno740.a; the accelerator class is built only when scripts/data/ioaccelerator-base-abi-d94ap.json matches kernelcache fa07057b, otherwise tracked as blocked in build/adreno740/build-report.json."
 
 [[area]]
 id = "network"
@@ -593,6 +609,7 @@ findings = [
     "patches/xnu/timers-avoid-trapped-physical-timer.patch removes the precautionary CNTP_CTL_EL0 write in _enable_virtual_timer; Gunyah traps EL1 physical-timer access. It is the only device XNU series entry after the pivot.",
     "The iOS 27 reviewed-symbol fixture (30 shims), the PAC key-write skip and the report-registers probe were removed: the iPhone 26 kernel is the same XNU major/minor as the source, so prelink must pair natively and --allow-missing/--fileset-reference are gone.",
     "The 13432-only shims (corecrypto wrappers, AppleM2 clock/property, AppleImage4 flags/gates, sandbox checks, AppleARMPlatform lookup and the AMFI DRBG initializer) are not part of the iOS 26 build; they were responses to the 24A446 source mismatch.",
+    "package/adreno, package/ArmSmmu4K and package/Gts8GpuProbe.cpp are staged from UniXNU-gts8wifi for the Adreno 730 archive (package/** ownership); scripts/build-cupid-adreno730.py compiles them with the builder's kits into build/adreno740/libAdreno740.a and build-report.json inside the assembled tree, with no payload or firmware change on the CI runner.",
 ]
 completion = [
     "Kernel and prelink succeed with no missing targets, the payload contains all declared inputs, and the boot image matches the bootloader format and size limit.",
