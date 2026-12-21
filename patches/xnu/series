@@ -75,3 +75,6 @@ darwin26-posix-spawn-attr.patch
 # WebKit GPU process sandbox asks hw.pagesize (getpagesize/sysconf) through sysctl;
 # allow that read so userspace does not size mappings with a -1 page size.
 hw-pagesize-sysctl-sandbox.patch
+
+# cupid: vm_swapfile_close stale-vp guard + swapfile close/open diagnostics + richer vnode panic fields.
+0041-cupid-swapfile-vnode-diag.patch

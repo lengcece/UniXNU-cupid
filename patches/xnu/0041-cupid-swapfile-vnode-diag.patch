@@ -1,0 +1,156 @@
+--- a/bsd/vm/vm_compressor_backing_file.c	2026-12-21 22:55:55.326363220 +0800
++++ b/bsd/vm/vm_compressor_backing_file.c	2026-12-21 22:56:09.185357616 +0800
+@@ -42,6 +42,7 @@
+ #include <sys/content_protection.h>
+ #include <vm/vm_ubc.h>
+ #include <vm/vm_compressor_backing_store_internal.h>
++#include <kern/boot_progress.h>
+ 
+ void
+ vm_swapfile_open(const char *path, vnode_t *vp)
+@@ -58,6 +59,7 @@
+ 		ctx);
+ 	if (error) {
+ 		printf("Failed to open swap file %d\n", error);
++		boot_progress_stage("vm: swapfile open failed");
+ 		*vp = NULL;
+ 		return;
+ 	}
+@@ -97,8 +99,40 @@
+ 	vfs_context_t context = vfs_context_kernel();
+ 	int error;
+ 
+-	vnode_getwithref(vp);
+-	vnode_close(vp, 0, context);
++	if (vp == NULLVP) {
++		boot_progress_stage("vm: swapfile close NULL vp");
++		return;
++	}
++
++	/*
++	 * cupid: only close a vnode we still own a usecount on.
++	 *
++	 * vnode_getwithref() is vget_internal(vp, 0, 0); in this tree the dead
++	 * check of vnode_getiocount() only runs with VNODE_NODEAD, so it also
++	 * succeeds on a vnode that was already reclaimed (v_type VBAD, v_tag
++	 * VT_NON, v_usecount 0, sitting on the free list).  vnode_close() would
++	 * then call vnode_rele_ext() on that vnode and decrement v_usecount
++	 * from 0 to -1 ("vnode_rele_ext: vp ... usecount -ve", v_tag = 0,
++	 * v_type = 8) -- this is exactly the bring-up panic.
++	 *
++	 * Also pass FREAD|FWRITE to vnode_close(): vm_swapfile_open() opened
++	 * with FREAD|FWRITE, so vnode_ref_ext() bumped v_writecount, and
++	 * vnode_rele_ext() only decrements it when fmode has FWRITE.
++	 */
++	if (vnode_getwithref(vp) != 0) {
++		boot_progress_stage("vm: swapfile close skipped (getwithref)");
++		printf("vm_swapfile_close(%s): vnode_getwithref failed for vp %p\n",
++		    (const char *)(uintptr_t)path_addr, vp);
++	} else if (vnode_isrecycled(vp) || vnode_usecount(vp) < 1) {
++		boot_progress_stage("vm: swapfile close skipped (stale vp)");
++		printf("vm_swapfile_close(%s): vp %p type %d tag %d usecount %d iocount %d lflag %x: already dead, not closing\n",
++		    (const char *)(uintptr_t)path_addr, vp, vp->v_type, vp->v_tag,
++		    vp->v_usecount, vp->v_iocount, (unsigned)vp->v_lflag);
++		vnode_put(vp);
++	} else {
++		boot_progress_stage("vm: swapfile close");
++		vnode_close(vp, FREAD | FWRITE, context);
++	}
+ 
+ 	error = unlink1(context, NULLVP, CAST_USER_ADDR_T(path_addr),
+ 	    UIO_SYSSPACE, 0);
+--- a/osfmk/vm/vm_compressor_backing_store.c	2026-12-21 22:55:55.326363220 +0800
++++ b/osfmk/vm/vm_compressor_backing_store.c	2026-12-21 22:56:09.186357616 +0800
+@@ -617,6 +617,7 @@
+ 		snprintf(pathname, namelen, "%s%d", swapfilename, 0);
+ 
+ 		vm_swapfile_open(pathname, &vp);
++		boot_progress_stage(vp ? "vm: do_init probe opened" : "vm: do_init probe open fail");
+ 
+ 		if (vp) {
+ 			if (vnode_pager_isSSD(vp) == FALSE) {
+@@ -651,6 +652,7 @@
+ 			}
+ #endif /* XNU_TARGET_OS_OSX */
+ 			vm_swapfile_close((uint64_t)pathname, vp);
++			boot_progress_stage("vm: do_init probe closed+unlinked");
+ 		}
+ 		kfree_data(pathname, namelen);
+ 
+@@ -807,6 +809,21 @@
+ vm_swapfile_should_create(uint64_t now)
+ {
+ 	uint64_t delta_failed_creation_ns;
++	int cupid_no_swapfile = 0;
++
++	/*
++	 * cupid: bisect knob.  vm_compressor=2 (VM_PAGER_COMPRESSOR_NO_SWAP)
++	 * only skips the vm_compaction_swapper_do_init() probe: it still sets
++	 * vm_config.swap_is_present, so vm_compressor_swap_init() still starts
++	 * the VM_swapfile_create thread and vm_swap_create_file() still
++	 * creates and preallocates /private/var/vm/swapfile0.  With
++	 * sheng-no-swapfile=1 no swap file is opened, closed or unlinked at
++	 * all, which isolates the swapfile path from the Data/launchd policy.
++	 */
++	if (PE_parse_boot_argn("sheng-no-swapfile", &cupid_no_swapfile, sizeof(cupid_no_swapfile)) &&
++	    cupid_no_swapfile != 0) {
++		return FALSE;
++	}
+ 	absolutetime_to_nanoseconds(now - vm_swapfile_last_failed_to_create_ts, &delta_failed_creation_ns);
+ 
+ 	return (vm_num_swap_files < vm_num_swap_files_config) &&
+@@ -1610,6 +1627,7 @@
+ 	}
+ 
+ 	vm_swapfile_open(swf->swp_path, &swf->swp_vp);
++	boot_progress_stage(swf->swp_vp ? "vm: create open ok" : "vm: create open fail");
+ 
+ 	if (swf->swp_vp == NULL) {
+ 		if (swap_file_reuse == FALSE) {
+@@ -1628,6 +1646,7 @@
+ 		if (vm_swapfile_preallocate(swf->swp_vp, &size, &swap_file_pin) == 0) {
+ 			int num_bytes_for_bitmap = 0;
+ 
++			boot_progress_stage("vm: create prealloc ok");
+ 			swap_file_created = TRUE;
+ 
+ 			swf->swp_size = size;
+@@ -1681,11 +1700,14 @@
+ 			thread_wakeup((event_t) &vm_num_swap_files);
+ 			break;
+ 		} else {
++			boot_progress_stage("vm: create prealloc failed, halving");
+ 			size = size / 2;
+ 		}
+ 	}
+ 	if (swap_file_created == FALSE) {
++		boot_progress_stage("vm: create failed, closing swapfile");
+ 		vm_swapfile_close((uint64_t)(swf->swp_path), swf->swp_vp);
++		boot_progress_stage("vm: create failed swapfile closed");
+ 
+ 		swf->swp_vp = NULL;
+ 
+@@ -2393,7 +2415,9 @@
+ 
+ 	lck_mtx_unlock(&vm_swap_data_lock);
+ 
++	boot_progress_stage("vm: reclaim closing swapfile");
+ 	vm_swapfile_close((uint64_t)(swf->swp_path), swf->swp_vp);
++	boot_progress_stage("vm: reclaim closed swapfile");
+ 
+ 	kfree_type(c_segment_t, swf->swp_nsegs, swf->swp_csegs);
+ 	kfree_data(swf->swp_bitmap, MAX((swf->swp_nsegs >> 3), 1));
+--- a/bsd/vfs/vfs_subr.c	2026-12-21 22:55:55.326363220 +0800
++++ b/bsd/vfs/vfs_subr.c	2026-12-21 22:56:09.187357616 +0800
+@@ -2684,8 +2684,9 @@
+ 		 * possible that when the vnode is examined, its usecount is
+ 		 * different than what will be printed in this panic message.
+ 		 */
+-		panic("vnode_rele_ext: vp %p usecount -ve : %d.  v_tag = %d, v_type = %d, v_flag = %x.",
+-		    vp, old_usecount - 1, vp->v_tag, vp->v_type, vp->v_flag);
++		panic("vnode_rele_ext: vp %p usecount -ve : %d.  v_tag = %d, v_type = %d, v_flag = %x. iocount = %d, holdcount = %u, lflag = %x, writecount = %d.",
++		    vp, old_usecount - 1, vp->v_tag, vp->v_type, vp->v_flag,
++		    vp->v_iocount, vp->v_holdcount, (unsigned)vp->v_lflag, vp->v_writecount);
+ 	}
+ 
+ 	if (fmode & FWRITE) {
