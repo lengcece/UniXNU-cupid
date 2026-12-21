@@ -1,5 +1,8 @@
 {
   "description": "expanded lite job list + vm_compressor=2, no XNU changes",
   "xnu_patches": [],
-  "device_patch": "device.patch"
+  "device_patch": "device.patch",
+  "kernel_args_append": [
+    "vm_compressor=2"
+  ]
 }

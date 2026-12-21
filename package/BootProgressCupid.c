@@ -26,6 +26,10 @@ extern volatile uint64_t native_ufs_verified_blocks;
 extern volatile uint64_t native_ufs_block_failures;
 extern char boot_progress_ext[8][48];
 extern volatile int sheng_watchdog_policy_status;
+extern volatile int sheng_watchdog_policy_error;
+extern const char * volatile sheng_watchdog_policy_stage;
+extern volatile uint32_t native_data_persist_state, native_data_persist_header;
+extern volatile uint32_t native_data_persist_gpt, native_data_persist_gpt_after, native_data_persist_present;
 extern volatile uint32_t native_keyevents_stage;
 extern volatile int native_keyevents_status;
 extern volatile uint32_t native_keyevents_refused_opens;
@@ -106,6 +110,13 @@ draw(unsigned now)
 	bp_line(&display, 26, row, 0xff00ffff);
 	bp_line(&display, 27, boot_progress_ext[0], 0xff00ffff);
 	bp_line(&display, 28, boot_progress_ext[1], 0xff00ffff);
+	snprintf(row, sizeof(row), "data st=%u hdr=%u gpt=%u->%u present=%u",
+	    native_data_persist_state, native_data_persist_header,
+	    native_data_persist_gpt, native_data_persist_gpt_after, native_data_persist_present);
+	bp_line(&display, 29, row, 0xff00ffff);
+	snprintf(row, sizeof(row), "policy stage=%s err=%d",
+	    sheng_watchdog_policy_stage ? sheng_watchdog_policy_stage : "null", sheng_watchdog_policy_error);
+	bp_line(&display, 30, row, 0xff00ffff);
 }
 
 static void
