@@ -195,7 +195,7 @@ extern "C" {volatile uint64_t (*native_adreno_tl)[8]=nullptr;volatile uint32_t n
  * 4 snapshot, 0 the stall ended) | timed-out waits << 8, [3] time the fence had been pending (us), [4] read and write pointer before | after << 32 for
  * events 1 and 3, [5] client queue, [6] the job's first buffer handle | its buffer count << 48, [7] the sequence number. */
 extern "C" {volatile uint64_t native_adreno_stall_log[32][8];volatile uint32_t native_adreno_stall_log_count;}
-extern "C" volatile uint32_t native_gpu_dcvs[15] __attribute__((weak_import));
+extern "C" volatile uint32_t native_gpu_dcvs[15];
 extern "C" {volatile uint32_t native_adreno_job_time[8];volatile uint64_t native_adreno_long_jobs[8][8],native_adreno_slow_jobs[16][8];
     volatile uint32_t native_adreno_stall_kick[26];}
 static uint64_t stall_kick_us;   /* when the last first stage acted (us, the submission clock) */

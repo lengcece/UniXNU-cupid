@@ -452,7 +452,7 @@ IOReturn NativeAdrenoMemory::declareSynchronized()
 }
 /* Frees of an owned BO whose first pages a user task still maps: [0] count, [1] the last mapping's page number. */
 extern "C" {volatile uint32_t native_adreno_free_user_mapped[2];}
-extern "C" unsigned int native_pmap_user_mappings(ppnum_t,void **,uint64_t *,char *) __attribute__((weak_import));
+extern "C" unsigned int native_pmap_user_mappings(ppnum_t,void **,uint64_t *,char *);
 IOReturn NativeAdrenoMemory::release()
 {
     native_adreno_trace_stage=30;

@@ -104,7 +104,7 @@ extern "C" IOReturn native_gop_handoff_call(uint32_t op,task_t task,const void *
  * the newest complete blob to its export area. The render server sends its pipeline caches this way, so a later image can be built with them.
  * Input: {generation, total, offset, bytes} then the bytes. No GPU state is touched; any connection of the render server may send it. */
 enum : UInt32 {NativeAdrenoExportMethod=0x7100,NativeAdrenoExportMaxPiece=3968};
-extern "C" int boot_log_export_put(uint32_t generation,uint32_t total,uint32_t offset,const void *data,uint32_t size) __attribute__((weak_import));
+extern "C" int boot_log_export_put(uint32_t generation,uint32_t total,uint32_t offset,const void *data,uint32_t size);
 extern "C" {volatile uint32_t native_adreno_export_stats[4];}   /* [0] pieces taken, [1] refused, [2] last generation, [3] its total bytes */
 extern "C" IOMemoryDescriptor *native_gop_handoff_memory(void);
 
@@ -446,7 +446,7 @@ OSDefineMetaClassAndStructors(NativeAdrenoGpuPublished,IOService)
  * reports the pager's close (iokit_physical_descriptor_close_notify), the view's reference goes only then, when no map entry, memory
  * entry or copy refers to that VM object any more, and the pages return to the pool. Without that report the pool does not reuse
  * the pages of a grant that had a view unless the board set gpu-pool=2 (NativeAdrenoPool.h). */
-extern "C" kern_return_t iokit_physical_descriptor_close_notify(IOMemoryDescriptor *,void (*)(void *),void *) __attribute__((weak_import));
+extern "C" kern_return_t iokit_physical_descriptor_close_notify(IOMemoryDescriptor *,void (*)(void *),void *);
 class NativeAdrenoPoolView : public IOGeneralMemoryDescriptor {
     OSDeclareDefaultStructors(NativeAdrenoPoolView)
     NativeAdrenoPoolGrant *grant_=nullptr;

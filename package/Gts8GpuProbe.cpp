@@ -24,7 +24,7 @@
 // heat safety"), so the GPU is pinned to its lowest OPP (~220 MHz) — the Xiaomi (sheng) GpuPowerProbe governor instead ramps it to
 // 818 MHz, which is most of why that port feels faster. gpu-pin=<1..12> votes a fixed higher OPP (1 ~220 MHz .. 12 ~818 MHz). No
 // thermal management rides on this yet, so it is opt-in and starts moderate; 0/absent keeps the old minimum.
-extern "C" volatile uint32_t native_gpu_dcvs[15] __attribute__((weak_import));
+extern "C" volatile uint32_t native_gpu_dcvs[15];
 #include "adreno/Gts8Gmu.h"
 #include "adreno/ShengGmuCommandDb.h"
 #include "adreno/NativeAdrenoGpuContext.h"
@@ -43,7 +43,7 @@ extern "C" volatile uint32_t native_gpu_dcvs[15] __attribute__((weak_import));
 #include <IOKit/IOPlatformExpert.h>
 #include <kern/sched_prim.h>
 #include <kern/thread.h>
-extern "C" int armcpu_spi_attach(uint32_t, bool, void (*)(void *), void *, uint32_t *, uint64_t *) __attribute__((weak_import));
+extern "C" int armcpu_spi_attach(uint32_t, bool, void (*)(void *), void *, uint32_t *, uint64_t *);
 extern "C" IOReturn native_adreno_publish(NativeAdrenoVm *, NativeAdrenoSubmit *, NativeAdrenoRing *, const NativeAdrenoRingClock *,
                                           NativeAdrenoTimer *, const NativeAdrenoAbiDeviceInfo *, unsigned, unsigned);
 extern "C" NativeAdrenoVm *NativeAdrenoGpuContextVm();
