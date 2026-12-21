@@ -34,6 +34,24 @@ extern volatile uint32_t native_keyevents_stage;
 extern volatile int native_keyevents_status;
 extern volatile uint32_t native_keyevents_refused_opens;
 
+/* Adreno 730 bring-up entries, normally compiled into build/adreno740/libAdreno740.a. These weak fallback
+ * definitions keep the boot-progress archive linkable when the GPU archive is dropped; the strong probe
+ * definitions replace the stubs when the archive is force-loaded (same pattern as SourceStorage's weak
+ * boot_progress_poll fallback). On arm64e the address of an unresolved weak import is a hard
+ * authenticated-pointer link error, so the optional symbols resolve through these weak definitions instead
+ * of a NULL address check: a missing archive leaves the no-op stubs, and the gts8-gpu boot arg alone gates
+ * the call. The probe owns its firmware, DCVS, coherent-memory and stop-level boot args (sheng-gpu-addon,
+ * gpu-owned-coherent, gts8-gpu-stop, gpu-pin); this hook decides only when to call it, never those
+ * arguments' semantics. */
+__attribute__((weak)) void gts8_gpu_probe(unsigned mode) { (void)mode; }
+__attribute__((weak)) void gts8_gpu_firmware_preload(void) { }
+
+/* Accelerator IOService published by NativeAdrenoPublish once the accelerator registers; weak fallback
+ * returns NULL when the GPU archive is absent. Opaque: read only as a present/absent diagnostic on the
+ * progress page; non-null here is not a scanout presenter, so it does not by itself yield the CPU page.
+ * GOP handoff itself stays on the weak native_gop_handoff_call/memory stubs in CupidGpuStubs.c. */
+__attribute__((weak)) void *native_adreno_published_service(void) { return NULL; }
+
 struct bp_panic_info boot_progress_panic_vinfo;
 char boot_progress_panic_text[2048];
 
@@ -46,6 +64,7 @@ static unsigned bind_depth;
 static uint64_t frequency, epoch;
 static volatile unsigned render_busy;
 static volatile unsigned irq_count;
+static unsigned gpu_handoff_started, gpu_mode;
 
 static uint64_t
 ticks(void)
@@ -273,6 +292,78 @@ boot_progress_start(void)
 	boot_progress_stage(state.continuous ?
 	    "monitor continuous: deadlines warn only" :
 	    "monitor armed: idle 30s / total 120s");
+}
+
+/* Display handoff: stop CPU paints once a present display/GPU driver adopts the firmware scanout. The
+ * display.yield_requested flag makes bp_clear/bp_line bail out without tearing a half-drawn row. On cupid
+ * no GOP/LegacyDisplay presenter exists yet, so nothing calls this at stage 1; the future NativeLegacyDisplay
+ * /GopFramebuffer presenter calls it on attach. The probe worker deliberately does not auto-yield: an
+ * accelerator IOService publishing is not a scanout presenter, and the CPU progress page must stay visible
+ * while native_gop_handoff_call/memory are still weak unsupported stubs. */
+void
+boot_progress_display_yield(void)
+{
+	if (!take()) {
+		return;
+	}
+	display.yield_requested = 1;
+	release();
+}
+
+static void
+bp_gpu_handoff_thread(void *arg, wait_result_t result)
+{
+	unsigned mode = gpu_mode;
+	char row[BP_COLS];
+	void *service;
+
+	(void)arg;
+	(void)result;
+
+	snprintf(row, sizeof(row), "gpu handoff: firmware preload (mode %u)", mode);
+	boot_progress_stage(row);
+	gts8_gpu_firmware_preload();
+	snprintf(row, sizeof(row), "gpu handoff: gts8_gpu_probe(mode %u)", mode);
+	boot_progress_stage(row);
+	gts8_gpu_probe(mode);
+	service = native_adreno_published_service();
+	if (service) {
+		boot_progress_stage("gpu handoff: accelerator published; CPU page stays until GOP presenter attaches");
+	} else {
+		boot_progress_stage("gpu handoff: probe returned; CPU page keeps scanout (GOP weak stubs)");
+	}
+	thread_terminate(current_thread());
+}
+
+/* Late-boot display/GPU handoff, called from the 0042 display-handoff xnu patch in bsd_init after the root
+ * vnode is published and authenticated. Non-blocking: GPU bring-up runs on its own kernel thread so the
+ * progress render and its monitor thread never wait on GPU power sequencing. gts8-gpu=<mode> selects the
+ * probe mode; absent/0 leaves the probe unreferenced at runtime. When the GPU archive is dropped the weak
+ * stubs above are no-ops, so the call stays harmless. sheng-gpu-addon and the other GPU payload args are
+ * left to the probe body; this hook does not override them. */
+void
+boot_progress_handoff(void)
+{
+	thread_t thread;
+	unsigned mode = 0;
+
+	if (gpu_handoff_started) {
+		return;
+	}
+	PE_parse_boot_argn("gts8-gpu", &mode, sizeof(mode));
+	if (!mode) {
+		boot_progress_stage("gpu handoff: gts8-gpu=0 (probe off, CPU display only)");
+		return;
+	}
+	gpu_mode = mode;
+	gpu_handoff_started = 1;
+	if (kernel_thread_start_priority(bp_gpu_handoff_thread, NULL, BASEPRI_KERNEL, &thread) != KERN_SUCCESS) {
+		gpu_handoff_started = 0;
+		boot_progress_stage("gpu handoff: probe thread start FAILED");
+		return;
+	}
+	thread_deallocate(thread);
+	boot_progress_stage("gpu handoff: probe thread armed (non-blocking)");
 }
 
 void

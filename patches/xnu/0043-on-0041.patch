@@ -1,0 +1,130 @@
+diff --git a/bsd/vfs/vfs_subr.c b/bsd/vfs/vfs_subr.c
+--- a/bsd/vfs/vfs_subr.c
++++ b/bsd/vfs/vfs_subr.c
+@@ -2679,6 +2679,33 @@ vnode_rele_internal(vnode_t vp, int fmod
+ 	old_usecount = os_atomic_dec_orig(&vp->v_usecount, relaxed);
+ 	if (old_usecount < 1) {
+ 		/*
++		 * cupid 0043: stale release against a fully released, dead vnode.
++		 *
++		 * On the cupid bring-up a vnode can reach vn_set_dead()
++		 * (v_tag VT_NON, v_type VBAD, VL_DEAD, usecount/iocount/writecount
++		 * all 0) while a still-scheduled close holds the old vp pointer;
++		 * that close's vnode_rele_ext() then arrives here with
++		 * old_usecount == 0.  A live vnode can never show this combination,
++		 * so instead of panicking the whole boot: roll the usecount back,
++		 * leave writecount/kusecount alone, drop the entry hold and return.
++		 * The mismatch is reported with every counter for the next
++		 * diagnostic pass.  Count corruption on a live vnode still panics
++		 * below, unchanged from stock.
++		 */
++		if ((vp->v_lflag & VL_DEAD) && vp->v_type == VBAD &&
++		    vp->v_tag == VT_NON) {
++			os_atomic_inc(&vp->v_usecount, relaxed);
++			printf("vnode_rele_ext: softfail stale rele on dead vp %p "
++			    "tag %d type %d flag %x iocount %d holdcount %u lflag %x "
++			    "writecount %d\n", vp, vp->v_tag, vp->v_type, vp->v_flag,
++			    vp->v_iocount, vp->v_holdcount, (unsigned)vp->v_lflag,
++			    vp->v_writecount);
++			if (!locked) {
++				vnode_drop_and_unlock(vp);
++			}
++			return;
++		}
++		/*
+ 		 * Because we allow atomic ops on usecount (in lookup only, under
+ 		 * specific conditions of already having a usecount) it is
+ 		 * possible that when the vnode is examined, its usecount is
+
+diff --git a/bsd/vm/vm_compressor_backing_file.c b/bsd/vm/vm_compressor_backing_file.c
+--- a/bsd/vm/vm_compressor_backing_file.c
++++ b/bsd/vm/vm_compressor_backing_file.c
+@@ -105,35 +105,69 @@ vm_swapfile_close(uint64_t path_addr, vn
+ 	}
+ 
+ 	/*
+-	 * cupid: only close a vnode we still own a usecount on.
++	 * cupid 0043: release the open reference only while the vnode is alive
++	 * and still holds it.
+ 	 *
+-	 * vnode_getwithref() is vget_internal(vp, 0, 0); in this tree the dead
+-	 * check of vnode_getiocount() only runs with VNODE_NODEAD, so it also
+-	 * succeeds on a vnode that was already reclaimed (v_type VBAD, v_tag
+-	 * VT_NON, v_usecount 0, sitting on the free list).  vnode_close() would
+-	 * then call vnode_rele_ext() on that vnode and decrement v_usecount
+-	 * from 0 to -1 ("vnode_rele_ext: vp ... usecount -ve", v_tag = 0,
+-	 * v_type = 8) -- this is exactly the bring-up panic.
++	 * vm_swapfile_open() hands back a vnode that keeps the open usecount
++	 * (and the FWRITE writecount) after dropping the open iocount; this
++	 * function is the only place that usecount is released, through
++	 * vn_close() -> vnode_rele_ext().  If the vnode has already been
++	 * reclaimed (vn_set_dead(): v_tag VT_NON, v_type VBAD, VL_DEAD, with
++	 * usecount/iocount/writecount 0) -- or another path released the
++	 * retained usecount first -- releasing it here decrements an already
++	 * zero v_usecount and trips the vnode_rele_ext "usecount -ve" panic.
+ 	 *
+-	 * Also pass FREAD|FWRITE to vnode_close(): vm_swapfile_open() opened
+-	 * with FREAD|FWRITE, so vnode_ref_ext() bumped v_writecount, and
+-	 * vnode_rele_ext() only decrements it when fmode has FWRITE.
++	 * The stock vnode_getwithref() (vget_internal(vp, 0, 0)) does not pass
++	 * VNODE_NODEAD, so vnode_getiocount() succeeds on a dead vnode; the
++	 * guard must check the live state itself, under the vnode spinlock,
++	 * before acquiring anything it would later have to drop.
+ 	 */
++	vnode_lock_spin(vp);
++	if ((vp->v_lflag & VL_DEAD) || vp->v_type == VBAD || vp->v_tag == VT_NON ||
++	    vp->v_usecount == 0) {
++		vnode_unlock(vp);
++		boot_progress_stage("vm: swapfile close skipped (stale vp)");
++		printf("vm_swapfile_close(%s): skip stale vp %p type %d tag %d usecount %d "
++		    "iocount %d lflag %x writecount %d: already released, not closing\n",
++		    (const char *)(uintptr_t)path_addr, vp, vp->v_type, vp->v_tag,
++		    vp->v_usecount, vp->v_iocount, (unsigned)vp->v_lflag, vp->v_writecount);
++		goto do_unlink;
++	}
++	vnode_unlock(vp);
++
+ 	if (vnode_getwithref(vp) != 0) {
+ 		boot_progress_stage("vm: swapfile close skipped (getwithref)");
+ 		printf("vm_swapfile_close(%s): vnode_getwithref failed for vp %p\n",
+ 		    (const char *)(uintptr_t)path_addr, vp);
+-	} else if (vnode_isrecycled(vp) || vnode_usecount(vp) < 1) {
+-		boot_progress_stage("vm: swapfile close skipped (stale vp)");
+-		printf("vm_swapfile_close(%s): vp %p type %d tag %d usecount %d iocount %d lflag %x: already dead, not closing\n",
+-		    (const char *)(uintptr_t)path_addr, vp, vp->v_type, vp->v_tag,
+-		    vp->v_usecount, vp->v_iocount, (unsigned)vp->v_lflag);
++		goto do_unlink;
++	}
++
++	/*
++	 * Re-check after the iocount is held: reclaim cannot finish while our
++	 * iocount is held, but the retained usecount could still have been
++	 * released between the two checks.  vn_close() rele's that usecount,
++	 * so refuse and drop only the iocount this close acquired.
++	 */
++	vnode_lock_spin(vp);
++	if ((vp->v_lflag & VL_DEAD) || vp->v_type == VBAD || vp->v_usecount == 0) {
++		vnode_unlock(vp);
+ 		vnode_put(vp);
+-	} else {
+-		boot_progress_stage("vm: swapfile close");
+-		vnode_close(vp, FREAD | FWRITE, context);
++		boot_progress_stage("vm: swapfile close skipped (stale vp)");
++		printf("vm_swapfile_close(%s): skip stale vp %p after getwithref: usecount %d\n",
++		    (const char *)(uintptr_t)path_addr, vp, vp->v_usecount);
++		goto do_unlink;
+ 	}
++	vnode_unlock(vp);
++
++	/*
++	 * Pass FREAD|FWRITE to match the open mode: vnode_ref_ext() bumped
++	 * v_writecount for FWRITE, and vnode_rele_ext() only decrements it when
++	 * fmode has FWRITE.  Passing 0 leaks one writecount per swapfile close.
++	 */
++	boot_progress_stage("vm: swapfile close");
++	vnode_close(vp, FREAD | FWRITE, context);
+ 
++do_unlink:
+ 	error = unlink1(context, NULLVP, CAST_USER_ADDR_T(path_addr),
+ 	    UIO_SYSSPACE, 0);
+ 

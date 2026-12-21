@@ -78,3 +78,14 @@ hw-pagesize-sysctl-sandbox.patch
 
 # cupid: vm_swapfile_close stale-vp guard + swapfile close/open diagnostics + richer vnode panic fields.
 0041-cupid-swapfile-vnode-diag.patch
+
+# cupid 0042 display-handoff: after the root vnode is published/authenticated, boot_progress_handoff()
+# arms the A730 probe behind gts8-gpu=<mode> (default 0 = off) on its own kernel thread; probe entries
+# keep weak fallback stubs, and the CPU progress page keeps the scanout while native_gop_handoff_call/
+# memory stay weak unsupported stubs.
+0042-cupid-display-handoff.patch
+
+# cupid 0043 swapfile vnode fix (incremental over 0041): pre-acquire dead/usecount guard under the vnode
+# spinlock + post-acquire recheck in vm_swapfile_close (and FREAD|FWRITE close balance), plus a narrow
+# dead-vnode stale-release softfail in vnode_rele_internal so a scheduled stale close cannot panic boot.
+0043-on-0041.patch
