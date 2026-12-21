@@ -1,0 +1,9 @@
+{
+  "description": "fuxi runtime 4 patches + original lite job list + writable Data reset; default swap",
+  "xnu_patches": [
+    "01-fuxi-bindfs-dataprotect.patch",
+    "02-fuxi-dataprotect-create.patch",
+    "03-fuxi-dyld-pager-source-release.patch",
+    "04-fuxi-staged-apps-union.patch"
+  ]
+}

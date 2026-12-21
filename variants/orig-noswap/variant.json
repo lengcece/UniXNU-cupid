@@ -1,0 +1,7 @@
+{
+  "description": "baseline original lite job list + vm_compressor=2 (no swapfile) + writable Data reset",
+  "xnu_patches": [],
+  "kernel_args_append": [
+    "vm_compressor=2"
+  ]
+}
