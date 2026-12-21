@@ -438,6 +438,7 @@ paths = [
     "package/*Gpu*",
     "package/*Gmu*",
     "package/*Adreno*",
+    "package/AdrenoMetal/**",
     "package/adreno/**",
     "package/ArmSmmu4K/**",
     "scripts/*adreno*",
@@ -462,6 +463,7 @@ findings = [
     "SM8450 GMU PDC window is 0xb290000; SM8550 uses 0xb280000.",
     "scripts/gen-accelerator-abi-d94ap.py derives the d94ap IOAcceleratorES base ABI statically from the stripped iPhone17,2 24A446 fileset kernelcache (verified sha256 fa07057b): IOGPUFamily's static initializer at 0xfffffff00a053404 constructs gMetaClass 0xfffffff00b952818 (superclass IOService gMetaClass 0xfffffff00b794498, size 0x88); getMetaClass 0xfffffff00a04e6f0; 168-slot vtable at 0xfffffff0082984a0 (symbol 0xfffffff008298490, overrides [0,1,7] vs IOService vtable 0xfffffff007e89630, trailing 24 zero bytes); constructors 0xfffffff00a04e610 and 0xfffffff00a04e648 call IOService::IOService(OSMetaClass const*) GOT target 0xfffffff00b2e3220 and store vptr 0xfffffff0082984a0; non-deleting destructor 0xfffffff00a04e680 and slot0 0xfffffff00a04e688 tail-call IOService::~IOService via stub 0xfffffff00a061d50; collection_slide 0x0. scripts/data/ioaccelerator-base-abi-d94ap.json is that generated record consumed by build-cupid-adreno730.py.",
     "build-cupid-adreno730.py's generated CupidGpuStubs.c also defines weak zero native_legacy_formats[10], native_legacy_swapstat[16], native_legacy_swap_timeouts and native_legacy_c2_stats[8] because gts8_gpu_probe reads them only in report/panic mode; cupid selects no NativeLegacyDisplay archive yet, so without these weak definitions the force-loaded archive would leave four native_legacy_* symbols undefined at kernel link. A later display archive can override them.",
+    "CI run 50847468838 (job 156935381380) failed at archive-12-build-cupid-adreno730 when package/adreno/NativeAdrenoAccelerator.cpp included ../AdrenoMetal/OriginalAcceleratorABI.h; the assembled tree maps package/ to kits/sheng/, so package/AdrenoMetal/OriginalAcceleratorABI.h is staged verbatim from UniXNU-gts8wifi (MIT header declaring IOAcceleratorES : IOService with the audited 136-byte extent, no macOS IOAccelerator branch on iOS). All earlier GPU objects compiled before that include error.",
 ]
 completion = [
     "GPU submissions complete, fences are correct, a known image renders and Metal presents it.",
@@ -619,6 +621,7 @@ findings = [
     "The iOS 27 reviewed-symbol fixture (30 shims), the PAC key-write skip and the report-registers probe were removed: the iPhone 26 kernel is the same XNU major/minor as the source, so prelink must pair natively and --allow-missing/--fileset-reference are gone.",
     "The 13432-only shims (corecrypto wrappers, AppleM2 clock/property, AppleImage4 flags/gates, sandbox checks, AppleARMPlatform lookup and the AMFI DRBG initializer) are not part of the iOS 26 build; they were responses to the 24A446 source mismatch.",
     "package/adreno, package/ArmSmmu4K and package/Gts8GpuProbe.cpp are staged from UniXNU-gts8wifi for the Adreno 730 archive (package/** ownership); scripts/build-cupid-adreno730.py compiles them with the builder's kits into build/adreno740/libAdreno740.a and build-report.json inside the assembled tree, with no payload or firmware change on the CI runner.",
+    "package/AdrenoMetal/OriginalAcceleratorABI.h (staged from UniXNU-gts8wifi, package/** ownership) restores the relative include ../AdrenoMetal/OriginalAcceleratorABI.h used by package/adreno/NativeAdrenoAccelerator.cpp; it declares the 136-byte IOAcceleratorES base for the d94ap ABI record and adds no payload or firmware change.",
 ]
 completion = [
     "Kernel and prelink succeed with no missing targets, the payload contains all declared inputs, and the boot image matches the bootloader format and size limit.",
