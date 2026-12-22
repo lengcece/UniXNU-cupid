@@ -50,7 +50,7 @@ extern "C" NativeAdrenoVm *NativeAdrenoGpuContextVm();
 extern "C" IOService *native_adreno_accelerator_allocate(void);
 extern "C" unsigned native_adreno_accelerator_instance_size(void);
 extern "C" void native_adreno_accelerator_static_init(void) __asm__("__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp");
-extern "C" void native_adreno_gpu_interrupt(uint32_t status) __attribute__((weak));
+extern "C" void native_adreno_gpu_interrupt(uint32_t status);
 extern "C" kern_return_t OSKextLoadKextWithIdentifier(const char *);
 extern kmod_info_t g_kernel_kmod_info;
 extern "C" const uint8_t gts8_sqe_firmware[];
@@ -337,14 +337,14 @@ void gpuIrq(void *) {
   if (status) gpuWr(0x37, status);
   gIrqRepeat = (status == gIrqLast && !(status & (1u << 20))) ? gIrqRepeat + 1 : 0;
   gIrqLast = status; gIrqSeen = gIrqSeen | status; gIrqCount = gIrqCount + 1;
-  if (native_adreno_gpu_interrupt) native_adreno_gpu_interrupt(status);
+  native_adreno_gpu_interrupt(status);
   if (gIrqRepeat > 100000) { gpuWr(0x38, 0); gIrqMasked = 1; }
   thread_wakeup(event_t(&gIrqCount));
 }
 uint32_t gIrq[6];   // attach, readback, count before, count after, nop fenced, seen
 void gpuInterrupt() {
   uint32_t readback = 0; uint64_t router = ~0ull;
-  gIrq[0] = armcpu_spi_attach ? uint32_t(armcpu_spi_attach(32 + 300, false, gpuIrq, nullptr, &readback, &router)) : 0xdead;
+  gIrq[0] = uint32_t(armcpu_spi_attach(32 + 300, false, gpuIrq, nullptr, &readback, &router));
   gIrq[1] = readback;
   IODelay(20000);
   gIrq[2] = gIrqCount;
@@ -582,7 +582,7 @@ extern "C" void gts8_gpu_probe(unsigned mode) {
   (void)CP_CHIP_ID;
   unsigned gpuPin = 0;
   PE_parse_boot_argn("gpu-pin", &gpuPin, sizeof gpuPin);
-  if (gpuPin && gpuPin <= 12 && &native_gpu_dcvs) {
+  if (gpuPin && gpuPin <= 12) {
     native_gpu_dcvs[0] = 1;        // level valid
     native_gpu_dcvs[1] = gpuPin;   // vote this OPP for every job instead of the stub's 0 (lowest)
     printf("gts8-gpu: GPU DCVS pinned to level %u (gpu-pin); the stub otherwise leaves it at 0 (~220 MHz)\n", gpuPin);

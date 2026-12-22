@@ -1,4 +1,3 @@
-#define NATIVE_GPU_TRACE_OPTIONAL
 #include "NativeGpuTrace.h"
 /* SPDX-License-Identifier: MIT */
 #include "NativeAdrenoSubmit.h"
@@ -983,7 +982,7 @@ IOReturn NativeAdrenoSubmit::submit(NativeAdrenoVm *vm,const NativeAdrenoSubmitB
     if(preemption()) {fence_issued_=value;noteFence(value,uint8_t(index));}
     job->submit_us=clock && clock->now_us?clock->now_us(clock->cookie):0;
     if(clock && clock->now_us) {clock_now_=clock->now_us;clock_cookie_=clock->cookie;}
-    job->level=&native_gpu_dcvs?native_gpu_dcvs[1]:0;
+    job->level=native_gpu_dcvs[1];
     job->owner=next_owner_;next_owner_=0;
     job->is_ws=is_ws;
     job->write_count=0;

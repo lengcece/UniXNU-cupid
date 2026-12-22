@@ -15,20 +15,14 @@ enum NativeAdrenoSubmitStage : uint32_t {
 };
 /* Called under the submission lock. Diagnostic data never changes the returned
  * status or authorizes a rejected command buffer to run. */
-#ifdef __APPLE__
-#define NATIVE_ADRENO_REJECT_OPTIONAL __attribute__((weak_import))
-#else
-#define NATIVE_ADRENO_REJECT_OPTIONAL __attribute__((weak))
-#endif
 extern "C" void native_adreno_submit_rejected(uint32_t stage,uint32_t index,
     uint32_t status,uint64_t handle,uint64_t iova,uint64_t bytes,
-    uint64_t mapped_iova,uint64_t mapped_bytes,uint64_t detail) NATIVE_ADRENO_REJECT_OPTIONAL;
-#undef NATIVE_ADRENO_REJECT_OPTIONAL
+    uint64_t mapped_iova,uint64_t mapped_bytes,uint64_t detail);
 static inline IOReturn nativeAdrenoSubmitRejected(IOReturn status,uint32_t stage,
     uint32_t index=UINT32_MAX,uint64_t handle=0,uint64_t iova=0,uint64_t bytes=0,
     uint64_t mapped_iova=0,uint64_t mapped_bytes=0,uint64_t detail=0)
 {
-    if(&native_adreno_submit_rejected && status!=kIOReturnBusy)
+    if(status!=kIOReturnBusy)
         native_adreno_submit_rejected(stage,index,uint32_t(status),handle,iova,
             bytes,mapped_iova,mapped_bytes,detail);
     return status;

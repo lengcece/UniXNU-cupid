@@ -472,9 +472,8 @@ NativeAdrenoPoolView *NativeAdrenoPoolView::make(NativeAdrenoPoolGrant *grant)
     if(view) {
         NativeAdrenoPoolRetain(grant);
         /* Before anything can map the view: from here on the reference belongs to the kernel's report, which comes exactly once. */
-        const bool hook=&iokit_physical_descriptor_close_notify!=nullptr;
-        native_adreno_pool_views[4]=hook?1:0;
-        view->tracked_=hook && iokit_physical_descriptor_close_notify(view,NativeAdrenoPoolViewClosed,grant)==KERN_SUCCESS;
+        native_adreno_pool_views[4]=1;
+        view->tracked_=iokit_physical_descriptor_close_notify(view,NativeAdrenoPoolViewClosed,grant)==KERN_SUCCESS;
         NativeAdrenoPoolNoteView(grant,view->tracked_);   /* a client can map the pages from here on */
         view->grant_=grant;
     }
@@ -1091,7 +1090,7 @@ IOReturn AGXDeviceUserClient::runTimed(uint32_t method,const void *input,size_t 
         if(input && input_size>=sizeof(piece))memcpy(&piece,input,sizeof(piece));
         const bool valid=!output_size && input && input_size>=sizeof(piece) && piece.bytes && piece.bytes<=NativeAdrenoExportMaxPiece &&
             input_size==sizeof(piece)+piece.bytes && isRenderServer(caller,sizeof caller);
-        const int stored=valid && boot_log_export_put?boot_log_export_put(piece.generation,piece.total,piece.offset,
+        const int stored=valid?boot_log_export_put(piece.generation,piece.total,piece.offset,
             static_cast<const uint8_t *>(input)+sizeof(piece),piece.bytes):-1;
         if(stored) {native_adreno_export_stats[1]=native_adreno_export_stats[1]+1;return kIOReturnBadArgument;}
         native_adreno_export_stats[0]=native_adreno_export_stats[0]+1;

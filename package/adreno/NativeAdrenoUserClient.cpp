@@ -1,4 +1,3 @@
-#define NATIVE_GPU_TRACE_OPTIONAL
 #include "NativeGpuTrace.h"
 /* SPDX-License-Identifier: MIT */
 #include "NativeAdrenoUserClient.h"
@@ -397,7 +396,7 @@ IOReturn NativeAdrenoUserClient::freeBo(const NativeAdrenoAbiBoFree *request)
  * the submission clock when the board gave one, else 0) and how many times this connection had told it before (0 the runtime's first call
  * at device open, later ones the process's own setGPUPriority:/setBackgroundGPUPriority: through the frontend). */
 extern "C" {volatile uint32_t native_adreno_prio_log[32][6];volatile uint32_t native_adreno_prio_count;}
-extern "C" uint64_t native_adreno_now_us(void) __attribute__((weak));
+extern "C" uint64_t native_adreno_now_us(void);
 int32_t NativeAdrenoUserClient::submitPriority() const
 {
     if(priority_foreground_<0 && priority_background_<0)return -1;
@@ -417,7 +416,7 @@ IOReturn NativeAdrenoUserClient::setPriority(uint32_t foreground,uint32_t backgr
         const uint32_t n=native_adreno_prio_count;
         volatile uint32_t *row=native_adreno_prio_log[n&31];
         row[0]=uint32_t(proc_selfpid());row[1]=foreground;row[2]=background;row[3]=uint32_t(gts8_gpu_role(current_task()));
-        row[4]=&native_adreno_now_us?uint32_t(native_adreno_now_us()/1000):0;row[5]=priority_told_;
+        row[4]=uint32_t(native_adreno_now_us()/1000);row[5]=priority_told_;
         native_adreno_prio_count=n+1;
         if(priority_told_<0xffffffffu)++priority_told_;
     }
