@@ -1,7 +1,7 @@
 diff --git a/osfmk/kern/boot_progress.h b/osfmk/kern/boot_progress.h
 --- a/osfmk/kern/boot_progress.h
 +++ b/osfmk/kern/boot_progress.h
-@@ -3,3 +3,32 @@
+@@ -3,3 +3,38 @@
  #define XNU_BOOT_PROGRESS_H
  #include <stdint.h>
 +static inline int
@@ -31,28 +31,80 @@ diff --git a/osfmk/kern/boot_progress.h b/osfmk/kern/boot_progress.h
 +	    cupid_watch_prefix(s, "FrontBoard") ||
 +	    cupid_watch_prefix(s, "BoardServices") ||
 +	    cupid_watch_prefix(s, "assertiond") ||
-+	    cupid_watch_prefix(s, "watchdogd");
++	    cupid_watch_prefix(s, "watchdogd") ||
++	    cupid_watch_prefix(s, "lsd") ||
++	    cupid_watch_prefix(s, "keybagd") ||
++	    cupid_watch_prefix(s, "cfprefsd") ||
++	    cupid_watch_prefix(s, "containermanagerd") ||
++	    cupid_watch_prefix(s, "PreBoard") ||
++	    cupid_watch_prefix(s, "preboard");
 +}
  #if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -1343,8 +1343,12 @@
+@@ -1343,15 +1378,36 @@
  	/*
  	 * Actually load the image file we previously decided to load.
  	 */
--	boot_progress_process_stage(proc_getpid(p),p->p_name,"exec load_machfile enter");
-+	if (cupid_watch_name(p->p_name)) {
-+		boot_progress_process_stage(proc_getpid(p),p->p_name,"exec load_machfile enter");
++	{
++		static unsigned int cupid_first_child_seen;
++		char bp[96];
++
++		if (p == initproc) {
++			snprintf(bp, sizeof(bp), "initproc exec enter pid=%d", proc_getpid(p));
++			boot_progress_stage(bp);
++		} else if (!cupid_first_child_seen && proc_getpid(p) > 1) {
++			cupid_first_child_seen = 1;
++			snprintf(bp, sizeof(bp), "first child=%.24s pid=%d",
++			    (p->p_name && p->p_name[0]) ? p->p_name : "(exec)", proc_getpid(p));
++			boot_progress_stage(bp);
++		}
 +	}
+ 	if (cupid_watch_name(p->p_name)) {
+ 		boot_progress_process_stage(proc_getpid(p),p->p_name,"exec load_machfile enter");
+ 	}
  	lret = load_machfile(imgp, mach_header, thread, &map, &load_result);
--	boot_progress_process_stage(proc_getpid(p),p->p_name,"exec load_machfile returned");
-+	if (lret != LOAD_SUCCESS || cupid_watch_name(p->p_name)) {
-+		boot_progress_process_stage(proc_getpid(p),p->p_name,"exec load_machfile returned");
-+	}
+ 	if (lret != LOAD_SUCCESS || cupid_watch_name(p->p_name)) {
+ 		boot_progress_process_stage(proc_getpid(p),p->p_name,"exec load_machfile returned");
+ 	}
  	if (lret != LOAD_SUCCESS) {
  		error = load_return_to_errno(lret);
-@@ -8053,9 +8053,19 @@
++		if (p == initproc) {
++			char bp_failed[96];
++
++			snprintf(bp_failed, sizeof(bp_failed), "initproc exec failed ret=%d pid=%d",
++			    (int)lret, proc_getpid(p));
++			boot_progress_stage(bp_failed);
++		}
+ 
+ 		KERNEL_DEBUG_CONSTANT(BSDDBG_CODE(DBG_BSD_PROC, BSD_PROC_EXITREASON_CREATE) | DBG_FUNC_NONE,
+ 		    proc_getpid(p), OS_REASON_EXEC, EXEC_EXIT_REASON_BAD_MACHO, 0, 0);
+@@ -2826,5 +2882,11 @@
+ 	OSBitOrAtomic(P_EXEC, &p->p_flag);
+ 	proc_resetregister(p);
++	if (p == initproc) {
++		char bp_ok[96];
++
++		snprintf(bp_ok, sizeof(bp_ok), "initproc exec ok ret=0 pid=%d", proc_getpid(p));
++		boot_progress_stage(bp_ok);
++	}
+ 	if (p->p_pptr && (p->p_lflag & P_LPPWAIT)) {
+ 		proc_lock(p);
+ 		p->p_lflag &= ~P_LPPWAIT;
+@@ -2897,4 +2959,11 @@
+ bad:
++	if (p == initproc && error != 0) {
++		char bp_failed[96];
++
++		snprintf(bp_failed, sizeof(bp_failed), "initproc exec failed ret=%d pid=%d",
++		    error, proc_getpid(p));
++		boot_progress_stage(bp_failed);
++	}
+ 	/* If we hit this, we likely would have leaked an exit reason */
+ 	assert(exec_failure_reason == OS_REASON_NULL);
+ 	return error;
+@@ -8053,9 +8122,19 @@
  		 * state.
  		 */
  
@@ -77,7 +129,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
 --- a/bsd/kern/kern_exit.c
 +++ b/bsd/kern/kern_exit.c
-@@ -1899,7 +1899,10 @@
+@@ -1899,6 +1978,9 @@
  	task_t task = proc_task(p);
  
  
@@ -90,4 +142,3 @@ diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
 +		    p->p_exit_reason ? p->p_exit_reason->osr_namespace : 0,
 +		    p->p_exit_reason ? p->p_exit_reason->osr_code : 0);
 +	}
- 

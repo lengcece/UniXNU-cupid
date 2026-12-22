@@ -5,17 +5,32 @@
 #define BP_COLS 120
 #define BP_LOGS 14
 #define BP_HISTORY 6
+#define BP_WATCH_NAME 24
+#define BP_WATCH_TEXT 56
 struct bp_history { unsigned seconds; char text[BP_COLS]; };
+/* Fixed slot for the last watched process event. It is separate from the 6-entry
+ * history ring so a later milestone cannot evict the launchd/daemon event the
+ * bring-up page needs to keep showing (exec, signature accepted/REFUSED, exit,
+ * RESP, FATALPORT). */
+struct bp_watch { unsigned seconds; int pid; char name[BP_WATCH_NAME]; char text[BP_WATCH_TEXT]; };
 struct bp_core {
   unsigned seconds, activity_at, limit, stall, frozen, reason, continuous;
   unsigned log_row, log_col, log_lines, history_count, dropped;
   unsigned long long reads, verified, failures;
   char logs[BP_LOGS][BP_COLS];
   struct bp_history history[BP_HISTORY];
+  unsigned watch_set;
+  struct bp_watch watch;
 };
 static void bp_copy(char *out, const char *in) {
   unsigned n = 0;
   while (n < BP_COLS-1 && in[n]) { out[n] = in[n]; ++n; }
+  out[n] = 0;
+}
+static void bp_copy_n(char *out, unsigned outsz, const char *in) {
+  unsigned n = 0;
+  if (!in) { out[0] = 0; return; }
+  while (n < outsz-1 && in[n]) { out[n] = in[n]; ++n; }
   out[n] = 0;
 }
 static void bp_stage(struct bp_core *s, const char *text, unsigned now) {

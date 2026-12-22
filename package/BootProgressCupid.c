@@ -92,6 +92,19 @@ release(void)
 	__atomic_store_n(&render_busy, 0, __ATOMIC_RELEASE);
 }
 
+/* Fixed last-watched-event slot: separate from the BP_HISTORY ring so a later
+ * milestone cannot evict the launchd/daemon event the bring-up page keeps showing.
+ * Called only from the enabled, boot-progress archive entries below. */
+static void
+watch_record(int pid, const char *name, const char *text)
+{
+	state.watch_set = 1;
+	state.watch.seconds = seconds();
+	state.watch.pid = pid;
+	bp_copy_n(state.watch.name, sizeof(state.watch.name), name);
+	bp_copy_n(state.watch.text, sizeof(state.watch.text), text);
+}
+
 static void
 draw(unsigned now)
 {
@@ -136,6 +149,18 @@ draw(unsigned now)
 	snprintf(row, sizeof(row), "policy stage=%s err=%d",
 	    sheng_watchdog_policy_stage ? sheng_watchdog_policy_stage : "null", sheng_watchdog_policy_error);
 	bp_line(&display, 30, row, 0xff00ffff);
+	if (state.watch_set) {
+		if (state.watch.name[0]) {
+			snprintf(row, sizeof(row), "watch t=%us pid=%d %.24s: %.56s",
+			    state.watch.seconds, state.watch.pid, state.watch.name, state.watch.text);
+		} else {
+			snprintf(row, sizeof(row), "watch t=%us pid=%d %.56s",
+			    state.watch.seconds, state.watch.pid, state.watch.text);
+		}
+		bp_line(&display, 31, row, 0xff00ff00);
+	} else {
+		bp_line(&display, 31, "watch: (no watched process event yet)", 0xff00ffff);
+	}
 }
 
 static void
@@ -389,6 +414,7 @@ boot_progress_critical_exit(int pid, char *name, unsigned long code)
 	if (!enabled) {
 		return;
 	}
+	watch_record(pid, name, "critical exit");
 	snprintf(row, sizeof(row), "critical exit pid=%d %.40s code=%lu", pid, name ? name : "", code);
 	boot_progress_stage(row);
 }
@@ -401,6 +427,7 @@ boot_progress_process_stage(int pid, const char *name, const char *text)
 	if (!enabled) {
 		return;
 	}
+	watch_record(pid, name, text);
 	snprintf(row, sizeof(row), "pid=%d %.24s %.60s", pid, name ? name : "", text ? text : "");
 	boot_progress_stage(row);
 }
@@ -409,10 +436,13 @@ void
 boot_progress_exit(int pid, const char *name, int status, unsigned ns, uint64_t code)
 {
 	char row[BP_COLS];
+	char watch_text[BP_WATCH_TEXT];
 
 	if (!enabled) {
 		return;
 	}
+	snprintf(watch_text, sizeof(watch_text), "exit status=%d", status);
+	watch_record(pid, name, watch_text);
 	snprintf(row, sizeof(row), "exit pid=%d %.24s status=%d %uns code=%llu",
 	    pid, name ? name : "", status, ns, (unsigned long long)code);
 	boot_progress_stage(row);
