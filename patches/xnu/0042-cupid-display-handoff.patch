@@ -1,7 +1,8 @@
 diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
 --- a/bsd/kern/bsd_init.c
 +++ b/bsd/kern/bsd_init.c
-@@ -483,0 +484,8 @@
+@@ -1,4 +1,12 @@
+ #include <kern/boot_progress.h>
 +/* cupid 0042 (display-handoff): weak no-op fallback for the boot-progress hook. The strong definition
 + * lives in package/BootProgressCupid.c when the boot-progress archive is linked; keeping this weak
 + * definition in bsd_init.o avoids an arm64e authenticated-pointer weak_import reference that the
@@ -10,9 +11,19 @@ diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
 +boot_progress_handoff(void)
 +{
 +}
-@@ -955,0 +964,5 @@
+ /*
+  * Copyright (c) 2000-2021 Apple Inc. All rights reserved.
+  *
+@@ -1117,6 +1125,12 @@
+ 	}
+ 
+ 
 +	/* cupid 0042 (display-handoff): late display/GPU handoff after the root vnode is published and
 +	 * authenticated. The weak fallback above is overridden by package/BootProgressCupid.c when linked;
 +	 * boot_progress_handoff() arms the A730 probe behind the gts8-gpu=<mode> boot arg (default 0 = off)
 +	 * on its own kernel thread, so the progress page render never waits on GPU power. */
 +	boot_progress_handoff();
++
+ #if CONFIG_NETBOOT
+ 	if (netboot) {
+ 		int err;
