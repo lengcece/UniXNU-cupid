@@ -100,8 +100,7 @@ hw-pagesize-sysctl-sandbox.patch
 # cupid 0045: use runtime T0SZ=17 for the PAC poison/user-pointer strip masks (4K L0 shim).
 0045-cupid-runtime-t0sz-strip-pac-mask.patch
 
-# cupid 0046: late legacy display probe after IOKitBSDInit (CPU scanout, fb-gpu=0).
-0046-cupid-legacy-late-probe.patch
-
-# cupid 0047: offline mobile graphics / legacy display component load probes (no Adreno/SMMU blocks).
-0047-cupid-offline-component-load-probes.patch
+# cupid 0046/0047: the UniXNU xnu-12377 profile's offline-legacy-start.patch and
+# offline-component-load-probes.patch already supply the late legacy display probe and the
+# offline component/client probes (including native_mobile_graphics_client_probe), so the
+# device copies are retained here only as reference and are not listed/applied.
