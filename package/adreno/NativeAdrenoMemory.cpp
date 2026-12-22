@@ -473,7 +473,7 @@ IOReturn NativeAdrenoMemory::release()
         }
         imported_->release();imported_=nullptr;
     }
-    if(descriptor_ && !system_ && native_pmap_user_mappings && spans_) {
+    if(descriptor_ && !system_ && spans_) {
         /* A page a user task still maps (a BO view over physical pages holds no reference to them) is counted before the pages are freed:
          * the first page of up to 64 spans, then which process maps it. XNU frees such a page under the mapping (pmap_assert_free). A view
          * of system memory maps its VM object, which keeps the pages until the view goes. */

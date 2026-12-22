@@ -19,6 +19,8 @@ paths = [
     ".gitignore",
     "scripts/install-os-profile.sh",
     "scripts/build-cupid-dtb.sh",
+    "scripts/apply-variant.py",
+    "variants/**",
     "notes/**",
 ]
 inputs = [
