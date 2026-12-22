@@ -14,6 +14,10 @@
 
 #if !XNU_TARGET_OS_OSX
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 int iokit_physical_descriptor_close_notify(void *md, void (*handler)(void *), void *ctx);
 bool ml_static_mfree_prepare(uintptr_t vaddr, size_t size);
 
@@ -33,5 +37,9 @@ ml_static_mfree_prepare(uintptr_t vaddr, size_t size)
     (void)size;
     return false;
 }
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

@@ -27,6 +27,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -208,7 +209,7 @@ def compile_source(source, obj, recipe, extra_flags=()):
             command.append(value)
         i += 1
     command += ['-I', str(OUT), '-I', str(GOP_DIR), '-I', str(ROOT / 'package'),
-                '-I', str(ROOT / '.cache/xnu-work/osfmk')] + list(extra_flags)
+                '-I', str(ROOT / '.cache/xnu-work/osfmk'), '-I', str(recipe['directory'])] + list(extra_flags)
     result = subprocess.run(command, cwd=recipe['directory'], capture_output=True, text=True)
     if result.returncode:
         raise SystemExit('%s:\n%s' % (source, result.stderr[-4000:]))
@@ -340,6 +341,17 @@ archive = OUT / 'libNativeLegacyDisplay.late.a'
 archive.unlink(missing_ok=True)
 run(['xcrun', 'ar', 'rcs', archive, *late_objects, *objects])
 
+# Unresolved display-class imports left in the archive. Kernel/resolver externs and ptrauth locals are
+# excluded; this list goes into the report so the first CI link failure names the missing board bridge
+# instead of failing generically in the kernel link. It does not hard-fail here: another fetched
+# component archive may resolve the same symbol.
+nm = run(['xcrun', 'nm', '-gP', archive], text=True).splitlines()
+undefined = {line.split()[0] for line in nm if len(line.split()) > 1 and line.split()[1] == 'U'}
+unresolved = sorted(s for s in undefined if not s.startswith('l_')
+                    and re.search(r'NativeLegacy|native_legacy|NativeGOP|native_gop|NativeMobile|native_mobile', s))
+if unresolved:
+    print('warning: legacy archive still imports display-class symbols: ' + ', '.join(unresolved), file=sys.stderr)
+
 # ---------------------------------------------------------------------------------------------------------------------
 # 6. Build report: archive/source/ABI hashes the XNU baseline verifies, plus the binding provenance.
 # ---------------------------------------------------------------------------------------------------------------------
@@ -372,6 +384,7 @@ report = {
     'scanout': 'cpu-copy (fb-gpu=0, dpu-scanout=0, vsync=60)',
     'fixture': source_name(ABI_PATH),
     'page_size': PAGE_SIZE,
+    'unresolved_symbols': unresolved,
 }
 (OUT / 'build-report.json').write_text(json.dumps(report, indent=2) + '\n')
 print('Built the cupid Legacy backend on the %s class: %d owned, %d native, %d original bindings, %d slots'

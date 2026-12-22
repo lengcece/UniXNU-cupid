@@ -58,6 +58,8 @@ volatile uint32_t native_legacy_pm_stage, native_legacy_pm_calls, native_legacy_
 volatile int native_legacy_pm_status = -1;
 volatile uint32_t native_legacy_swap_stage_arg;
 volatile int native_legacy_client_status = -1;
+volatile uint32_t native_legacy_guard_slot;
+volatile uint64_t native_legacy_guard_object, native_legacy_guard_caller;
 
 // native_legacy_formats / native_legacy_swapstat / native_legacy_swap_timeouts / native_legacy_c2_stats are
 // defined by NativeLegacyDisplay.cpp; the Adreno archive keeps only weak fallbacks for when this archive is
@@ -225,6 +227,41 @@ native_legacy_gpu_offer(void *display, IOMemoryDescriptor *memory, uint64_t stri
 {
     (void)display; (void)memory; (void)stride; (void)width; (void)height; (void)format;
     return false;
+}
+
+// GPU fallback on the CPU-only revision: record the refusal/failure reason, keep the CPU copy path.
+void
+native_legacy_gpu_fallback_observed(int status)
+{
+    (void)status;
+}
+
+// Refresh tick counters only; the platform vblank subscription belongs to the GPU/DPU line, not this
+// CPU scanout archive.
+static volatile uint64_t legacy_vsync_events[6];
+static volatile unsigned legacy_vsync_hz;
+void
+native_legacy_vsync_observed(unsigned event, unsigned hz)
+{
+    if (event < 6) {
+        legacy_vsync_events[event] = legacy_vsync_events[event] + 1;
+    }
+    legacy_vsync_hz = hz;
+}
+
+// One of the unclassified backend leaves was reached. Name it and stop, with the lifecycle state the
+// panic screen reads. Mirrors the psyche probe guard; this archive owns the owned subclass leaves.
+__attribute__((noreturn, noinline)) void
+native_legacy_backend_guard(unsigned slot, void *object, void *caller)
+{
+    native_legacy_guard_slot = slot;
+    native_legacy_guard_object = (uintptr_t)object;
+    native_legacy_guard_caller = (uintptr_t)caller;
+    panic("NativeLegacyDisplay: leaf=%u caller=%llx stage=%u PM=%u swap=%u/%u copy=%08x bytes=%llu retire=%u prepare=%u/%u",
+          slot, (uint64_t)(uintptr_t)caller, native_legacy_stage, native_legacy_pm_stage,
+          native_legacy_swap_validation_result, native_legacy_swap_validation_reason,
+          (unsigned)native_legacy_transfer_status, native_legacy_transfer_bytes, native_legacy_retirement_calls,
+          native_legacy_prepare_reason, native_legacy_prepare_attempts);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
