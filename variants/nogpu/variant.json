@@ -1,5 +1,6 @@
 {
   "description": "current kernel with 0042/0043 but GPU disabled (gts8-gpu=0, no NGPUADD2/gpu-addon mount), CPU progress display only",
   "xnu_patches": [],
-  "device_patch": "device.patch"
+  "kernel_args_remove": ["gpu-addon=1", "sheng-gpu-addon=1", "gts8-gpu=10", "gpu-owned-coherent=1", "gts8-gpu-stop=0"],
+  "kernel_args_append": ["gts8-gpu=0"]
 }

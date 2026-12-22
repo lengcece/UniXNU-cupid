@@ -42,10 +42,25 @@ def main() -> int:
             return 1
         print(f"applied device patch {device_patch}")
 
+    remove_args = set(config.get("kernel_args_remove", []))
+    if remove_args:
+        board = ROOT / "board.toml"
+        data = board.read_bytes()
+        match = re.search(rb"(?ms)^kernel_args = \[.*?\]", data)
+        if not match:
+            print("kernel_args line not found in board.toml", file=sys.stderr)
+            return 1
+        body = b"\n".join(line.split(b"#", 1)[0] for line in match.group(0).splitlines())
+        tokens = [tok for tok in re.findall(rb'"([^"]*)"', body)
+                  if tok.decode() not in remove_args]
+        line = b"kernel_args = [" + b", ".join(b'"' + tok + b'"' for tok in tokens) + b"]"
+        board.write_bytes(data[:match.start()] + line + data[match.end():])
+        print("removed kernel args:", ", ".join(sorted(remove_args)))
+
     for arg in config.get("kernel_args_append", []):
         board = ROOT / "board.toml"
         data = board.read_bytes()
-        match = re.search(rb"(?m)^kernel_args = \[[^\r\n]*\]", data)
+        match = re.search(rb"(?ms)^kernel_args = \[.*?\]", data)
         if not match:
             print("kernel_args line not found in board.toml", file=sys.stderr)
             return 1
@@ -58,6 +73,17 @@ def main() -> int:
             line = line[:-1] + b', "' + encoded + b'"]'
             board.write_bytes(data[:match.start()] + line + data[match.end():])
             print(f"appended kernel arg {arg}")
+
+    remove_series = set(config.get("xnu_series_remove", []))
+    if remove_series:
+        series = ROOT / "patches" / "xnu" / "series"
+        lines = series.read_text().splitlines()
+        kept = [line for line in lines if line.strip() not in remove_series]
+        if len(kept) == len(lines):
+            print("xnu series entries not found:", ", ".join(sorted(remove_series)), file=sys.stderr)
+            return 1
+        series.write_text("\n".join(kept) + "\n")
+        print("removed XNU series:", ", ".join(sorted(remove_series)))
 
     xnu_patches = config.get("xnu_patches", [])
     if xnu_patches:
