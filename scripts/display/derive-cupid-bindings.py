@@ -16,9 +16,9 @@ from pathlib import Path
 import sys
 import urllib.request
 
-SHENG = {'url': 'https://raw.githubusercontent.com/UniXNU/UniXNU-sheng/main/scripts/build-gop-legacy-display-27.py',
-         'sha256': '3a41ddc6ee337b6e5daf2d4188b17040cc03cb498d69033991bb7dcba168eddd'}
-FIRST, LAST = 'import hashlib', "write_text(header)"
+SHENG = {'url': 'https://raw.githubusercontent.com/UniXNU/UniXNU-sheng/34d454f1d52e022dfb23951dfd33bae2123e306d/scripts/build-gop-legacy-display-27.py',
+         'sha256': '809fe8fe6b4830730f7a2f52955fbc1aa2ff7f3fe4bbb54eda12ffe1dea4746f'}
+FIRST, LAST = 'import argparse', "write_text(header)"
 
 root = Path(__file__).resolve().parents[2]
 cache = root / '.cache/sheng-display-builder.py'
