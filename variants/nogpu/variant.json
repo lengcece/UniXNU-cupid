@@ -1,0 +1,5 @@
+{
+  "description": "current kernel with 0042/0043 but GPU disabled (gts8-gpu=0, no NGPUADD2/gpu-addon mount), CPU progress display only",
+  "xnu_patches": [],
+  "device_patch": "device.patch"
+}

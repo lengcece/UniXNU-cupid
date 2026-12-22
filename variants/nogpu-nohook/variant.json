@@ -1,0 +1,5 @@
+{
+  "description": "no-GPU, no-0042-hook kernel with 0043 vnode fix; gts8-gpu=0 and no NGPUADD2 mount, for direct desktop/vnode validation",
+  "xnu_patches": [],
+  "device_patch": "device.patch"
+}
