@@ -56,7 +56,10 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.variant_matrix != '' && inputs.variant_matrix || '{"include":[{"image":"macos-26","variant":"baseline"}]}') }}
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      # Per-runner Xcode selection: macos-26 defaults to 26.6; macos-15's
+      # default is still Xcode 16.4, so its matrix entry names Xcode_26.3
+      # explicitly when the macos-26 arm64 pool is out of capacity.
+      DEVELOPER_DIR: ${{ matrix.developer_dir || '/Applications/Xcode_26.6.app/Contents/Developer' }}
       UNIXNU_DEVICE: ${{ github.workspace }}/device
       # The boot-progress builder reads the firmware font header.
       UNIXNU_UEFI: ${{ github.workspace }}/uefi-sheng
