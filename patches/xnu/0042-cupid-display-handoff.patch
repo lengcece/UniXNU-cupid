@@ -1,22 +1,18 @@
-diff --git a/bsd/kern/bsd_init.c	2026-12-22 07:10:00.000000000 +0800
---- a/bsd/kern/bsd_init.c	2026-12-22 07:10:00.000000000 +0800
-+++ b/bsd/kern/bsd_init.c	2026-12-22 07:10:10.000000000 +0800
-@@ -953,6 +953,18 @@ bsd_init(void)
- 		}
- 	}
- 
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -483,0 +484,8 @@
++/* cupid 0042 (display-handoff): weak no-op fallback for the boot-progress hook. The strong definition
++ * lives in package/BootProgressCupid.c when the boot-progress archive is linked; keeping this weak
++ * definition in bsd_init.o avoids an arm64e authenticated-pointer weak_import reference that the
++ * fileset-reference bootstrap link cannot resolve. */
++__attribute__((weak)) void
++boot_progress_handoff(void)
++{
++}
+@@ -955,0 +964,5 @@
 +	/* cupid 0042 (display-handoff): late display/GPU handoff after the root vnode is published and
-+	 * authenticated. boot_progress_handoff() lives in the boot-progress archive and arms the A730 probe
-+	 * behind the gts8-gpu=<mode> boot arg (default 0 = off) on its own kernel thread, so the progress
-+	 * page render never waits on GPU power. The handoff reference is weak_import: no-op if the progress
-+	 * archive is dropped; the probe entries carry weak fallback stubs in that archive, so a missing GPU
-+	 * archive leaves no-op calls rather than an unresolved symbol.
-+	 * sheng-gpu-addon, gpu-owned-coherent and gts8-gpu-stop stay probe/payload boot args; this call
-+	 * site sets none of them. */
-+	extern void boot_progress_handoff(void) __attribute__((weak_import));
-+	if (&boot_progress_handoff)
-+		boot_progress_handoff();
-+
- 
- #if CONFIG_NETBOOT
- 	if (netboot) {
++	 * authenticated. The weak fallback above is overridden by package/BootProgressCupid.c when linked;
++	 * boot_progress_handoff() arms the A730 probe behind the gts8-gpu=<mode> boot arg (default 0 = off)
++	 * on its own kernel thread, so the progress page render never waits on GPU power. */
++	boot_progress_handoff();
