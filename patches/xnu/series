@@ -96,3 +96,6 @@ hw-pagesize-sysctl-sandbox.patch
 # panic shows the first halt/restart requester instead of the timeout callback. Per-TU weak no-op fallbacks
 # follow the 0042 bootstrap-link pattern; no new boot-arg.
 0044-cupid-halt-restart-caller-diag.patch
+
+# cupid 0045: use runtime T0SZ=17 for the PAC poison/user-pointer strip masks (4K L0 shim).
+0045-cupid-runtime-t0sz-strip-pac-mask.patch

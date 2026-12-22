@@ -1,0 +1,36 @@
+diff --git a/osfmk/mach/arm/vm_param.h b/osfmk/mach/arm/vm_param.h
+--- a/osfmk/mach/arm/vm_param.h
++++ b/osfmk/mach/arm/vm_param.h
+@@ -293,7 +293,14 @@
+ 
+ #if XNU_KERNEL_PRIVATE
+ #define VM_KERNEL_STRIP_MASK            (-1ULL << (64 - T1SZ_BOOT))
++#if defined(T0SZ_RUNTIME)
++/* cupid: user translation regime runs at T0SZ_RUNTIME (47-bit VA, T0SZ=17)
++ * behind the per-pmap L0 shim; strip user pointers to that range, not the
++ * 38-bit boot T0SZ, or PAC poison/signature bits are masked off wrong. */
++#define VM_USER_STRIP_MASK              (-1ULL >> (T0SZ_RUNTIME))
++#else
+ #define VM_USER_STRIP_MASK              (-1ULL >> (T0SZ_BOOT))
++#endif
+ #define _VM_KERNEL_STRIP_PTR(_va)       ({((_va) & 1ULL << 55) ? ((_va) | VM_KERNEL_STRIP_MASK) : ((_va) & VM_USER_STRIP_MASK);})
+ #else /* XNU_KERNEL_PRIVATE */
+ 
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1711,7 +1711,14 @@
+ 		 * EnhancedPAC2 CPUs don't encode error codes at fixed positions, so
+ 		 * treat all non-canonical address bits like potential poison bits.
+ 		 */
++#if defined(T0SZ_RUNTIME)
++		/* cupid: PAC poison for a user address follows the runtime user
++		 * translation size (T0SZ_RUNTIME), not the boot T0SZ; with the
++		 * wrong mask non-canonical/poison bits are missed or over-masked. */
++		uint64_t mask = fault_addr_bitmask(64 - T0SZ_RUNTIME, 54);
++#else
+ 		uint64_t mask = fault_addr_bitmask(64 - T0SZ_BOOT, 54);
++#endif
+ 		if (!tbi) {
+ 			mask |= fault_addr_bitmask(56, 63);
+ 		}

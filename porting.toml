@@ -261,6 +261,7 @@ findings = [
     "The stock bootloader memory layout has not been measured on cupid; the sheng/ishtar windows are 4.75 GiB and 9 GiB on different boards and are not evidence for this one.",
     "package/ArmSmmu4K is the board copy of the ArmSmmu4K kit: ArmSmmu4KStreams.c adds the stream-match mask global (0x400 for the SM8450 GPU/GMU iommus) and only that file differs from the builder kit pin. It is compiled into the GPU archive and recorded under the gpu area; the memory area's package/*Smmu* pattern also owns the path.",
     "package/adreno/NativeAdrenoMemory.cpp removed __attribute__((weak_import)) from its native_pmap_user_mappings declaration so the weak fallback in generated CupidGpuStubs.c satisfies the reference directly and no Mach-O chained-fixup import record remains for XnuPrelink; the GPU view falls back to reporting no user mapping when the stub returns 0, unchanged from the previous no-symbol path.",
+    "patches/xnu/0045-cupid-runtime-t0sz-strip-pac-mask.patch aligns the PAC poison mask in osfmk/arm64/sleh.c and VM_USER_STRIP_MASK in osfmk/mach/arm/vm_param.h with T0SZ_RUNTIME=17 (the 4K user translation regime behind the L0 shim) instead of boot T0SZ=26; it only changes the masks and does not introduce a second T0SZ_USER/pmap scheme. This targets the earlier launchd EL0 autda x16,x17 (DA key=2, fpac=0) signature-mask mismatch.",
 ]
 completion = [
     "Every handoff region is accounted for and DMA engines access only allocated ranges with the documented cache policy.",
