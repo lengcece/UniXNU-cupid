@@ -377,6 +377,7 @@ procedure = [
 findings = [
     "cupid's panel is 1080x2400 and 120 Hz-capable; the iPad and iPhone 16 Pro Max profiles describe different sizes.",
     "Framebuffer handoff and splash region are shared with the waipio platform DTSI.",
+    "panic-vinfo.patch now publishes the firmware video mode from PE_create_console (v_baseAddr, width, height, rowBytes, PE-split depth, raw boot-args depth, v_display, v_rotate) into BootProgressCupid's boot_progress_video_info; the progress page shows it on row 24 (row 31 is reserved for the last watched process event), so the real GOP geometry is visible before any display driver binds. A weak no-op definition in pe_init.c keeps the fileset-reference bootstrap link resolvable while the strong package/BootProgressCupid.c definition wins in the full kernel link.",
 ]
 completion = [
     "A known frame appears with correct geometry and colors; userland presentation and backlight control work.",

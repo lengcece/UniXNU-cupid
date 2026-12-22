@@ -65,6 +65,10 @@ static uint64_t frequency, epoch;
 static volatile unsigned render_busy;
 static volatile unsigned irq_count;
 static unsigned gpu_handoff_started, gpu_mode;
+/* Firmware Video geometry published by PE_create_console (panic-vinfo.patch). Observation only. */
+static volatile unsigned video_seen;
+static unsigned video_w, video_h, video_rb, video_depth, video_rawdepth, video_display, video_rotate;
+static unsigned long long video_phys;
 
 static uint64_t
 ticks(void)
@@ -149,6 +153,12 @@ draw(unsigned now)
 	snprintf(row, sizeof(row), "policy stage=%s err=%d",
 	    sheng_watchdog_policy_stage ? sheng_watchdog_policy_stage : "null", sheng_watchdog_policy_error);
 	bp_line(&display, 30, row, 0xff00ffff);
+	if (video_seen) {
+		snprintf(row, sizeof(row), "fb phys=%llx %ux%u rb=%u d=%u raw=%x disp=%u rot=%u",
+		    video_phys, video_w, video_h, video_rb, video_depth, video_rawdepth,
+		    video_display, video_rotate);
+		bp_line(&display, 24, row, 0xff80ff80);
+	}
 	if (state.watch_set) {
 		if (state.watch.name[0]) {
 			snprintf(row, sizeof(row), "watch t=%us pid=%d %.24s: %.56s",
@@ -230,6 +240,29 @@ boot_progress_bind(uintptr_t base, unsigned width, unsigned height, unsigned row
 		bind_result = 0;
 		bp_panic_bind(&boot_progress_panic_vinfo, base, width, height, rowbytes);
 		bp_clear(&display);
+		draw(seconds());
+	}
+	release();
+}
+
+void
+boot_progress_video_info(unsigned long long phys, unsigned width, unsigned height,
+    unsigned rowbytes, unsigned depth, unsigned rawdepth, unsigned display_mode,
+    unsigned rotate)
+{
+	video_phys = phys;
+	video_w = width;
+	video_h = height;
+	video_rb = rowbytes;
+	video_depth = depth;
+	video_rawdepth = rawdepth;
+	video_display = display_mode;
+	video_rotate = rotate;
+	video_seen = 1;
+	if (!enabled || !take()) {
+		return;
+	}
+	if (display.bound) {
 		draw(seconds());
 	}
 	release();
