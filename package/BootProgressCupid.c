@@ -417,3 +417,79 @@ boot_progress_exit(int pid, const char *name, int status, unsigned ns, uint64_t 
 	    pid, name ? name : "", status, ns, (unsigned long long)code);
 	boot_progress_stage(row);
 }
+
+/*
+ * cupid 0044: halt/restart requester recorder.
+ *
+ * On the cupid bring-up the panic was `Halt/Restart Timed Out @IOPlatformExpert.cpp:884`,
+ * the 30s thread_call shutdown-timeout callback; the first halt/restart request was not
+ * recorded. The kernel entry points (PEHaltRestartInternal, halt_all_cpus, reboot_kernel)
+ * pass a label, the request type/info, their return address (LR) and the approximate
+ * caller PC (LR - 4). This sink stamps the uptime and the latest recorded boot stage,
+ * mirrors the row into the progress history (visible area) and appends a bounded copy to
+ * boot_progress_panic_text so the requester survives into the panic screen after the
+ * timeout callback fires. Everything is static and allocation-free; the sink takes the
+ * same render lock as the progress page and never blocks on allocations or locks.
+ */
+static void
+halt_panic_append(const char *row)
+{
+	char extra[BP_COLS + 8];
+	size_t cap = sizeof(boot_progress_panic_text);
+	size_t at;
+	size_t add;
+	const char *sep;
+
+	at = strnlen(boot_progress_panic_text, cap - 1);
+	if (at >= cap - 2) {
+		at = cap - 2;
+	}
+	sep = (at == 0) ? "" : " | ";
+	snprintf(extra, sizeof(extra), "%s%.100s", sep, row);
+	add = strnlen(extra, sizeof(extra));
+	if (at + add >= cap) {
+		add = cap - 1 - at;
+	}
+	if (add == 0) {
+		return;
+	}
+	memcpy(boot_progress_panic_text + at, extra, add);
+	at += add;
+	boot_progress_panic_text[at] = '\0';
+}
+
+void
+boot_progress_halt_diag(const char *where, unsigned int type, unsigned long info,
+    unsigned long lr, unsigned long pc)
+{
+	char row[BP_COLS];
+	char stage[BP_COLS];
+	const char *st;
+	unsigned now = 0;
+
+	if (!enabled) {
+		/* Progress page is off: keep only the bounded panic-text record, and do
+		 * not touch the timebase state the init path never armed. */
+		snprintf(row, sizeof(row),
+		    "HALTREQ %-20s type=%u info=%#lx lr=%lx pc=%lx",
+		    where ? where : "?", type, info, lr, pc);
+		halt_panic_append(row);
+		return;
+	}
+	if (!take()) {
+		return;
+	}
+	now = seconds();
+	if (state.history_count != 0) {
+		st = state.history[(state.history_count - 1) % BP_HISTORY].text;
+	} else {
+		st = "";
+	}
+	snprintf(stage, sizeof(stage), "%.44s", st);
+	snprintf(row, sizeof(row),
+	    "HALTREQ %-20s type=%u info=%#lx lr=%lx pc=%lx t=%us stage=%s",
+	    where ? where : "?", type, info, lr, pc, now, stage[0] ? stage : "-");
+	bp_stage(&state, row, now);
+	halt_panic_append(row);
+	release();
+}

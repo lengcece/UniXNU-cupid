@@ -89,3 +89,10 @@ hw-pagesize-sysctl-sandbox.patch
 # spinlock + post-acquire recheck in vm_swapfile_close (and FREAD|FWRITE close balance), plus a narrow
 # dead-vnode stale-release softfail in vnode_rele_internal so a scheduled stale close cannot panic boot.
 0043-on-0041.patch
+
+# cupid 0044 halt/restart requester diag: record PEHaltRestartInternal / halt_all_cpus / reboot_kernel
+# entry request type, return address (LR) and approximate caller PC (LR-4), stamped with uptime and the
+# latest boot stage, to the progress history and boot_progress_panic_text, so the 30s shutdown-timeout
+# panic shows the first halt/restart requester instead of the timeout callback. Per-TU weak no-op fallbacks
+# follow the 0042 bootstrap-link pattern; no new boot-arg.
+0044-cupid-halt-restart-caller-diag.patch

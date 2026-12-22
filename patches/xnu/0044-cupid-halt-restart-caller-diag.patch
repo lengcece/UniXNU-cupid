@@ -1,0 +1,130 @@
+diff --git a/bsd/kern/kern_shutdown.c b/bsd/kern/kern_shutdown.c
+index 433e88a..f4b1691 100644
+--- a/bsd/kern/kern_shutdown.c
++++ b/bsd/kern/kern_shutdown.c
+@@ -176,6 +176,18 @@ panic_kernel(int howto, char *message)
+ 	panic_with_options(0, NULL, opts, "userspace panic: %s", message);
+ }
+ 
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++/* cupid 0044: weak no-op fallback, same pattern as the 0042 handoff stub and the
++ * other two stubs in this patch; see the IOPlatformExpert.cpp comment for why. */
++__attribute__((weak))
++void
++boot_progress_halt_diag(const char *where, unsigned int type, unsigned long info,
++    unsigned long lr, unsigned long pc)
++{
++	(void)where; (void)type; (void)info; (void)lr; (void)pc;
++}
++#endif
++
+ extern boolean_t compressor_store_stop_compaction;
+ extern lck_mtx_t vm_swap_data_lock;
+ extern int vm_swapfile_create_thread_running;
+@@ -187,6 +199,13 @@ reboot_kernel(int howto, char *message)
+ {
+ 	int hostboot_option = 0;
+ 	uint64_t startTime;
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++	{
++		unsigned long hr = (unsigned long)__builtin_return_address(0);
++		boot_progress_halt_diag("reboot_kernel", (unsigned int)howto,
++		    (unsigned long)message, hr, hr >= 4 ? hr - 4 : hr);
++	}
++#endif
+ 
+ 	if ((howto & (RB_PANIC | RB_QUICK)) == (RB_PANIC | RB_QUICK)) {
+ 		panic_kernel(howto, message);
+diff --git a/iokit/Kernel/IOPlatformExpert.cpp b/iokit/Kernel/IOPlatformExpert.cpp
+index 76555f6..dab3fc0 100644
+--- a/iokit/Kernel/IOPlatformExpert.cpp
++++ b/iokit/Kernel/IOPlatformExpert.cpp
+@@ -994,9 +994,35 @@ PEInitiatePanic(void)
+ #endif // defined(__arm64__)
+ }
+ 
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++/* cupid 0044: weak no-op fallback mirrors the 0042 handoff stub. The fileset-reference
++ * bootstrap link does not pull package/BootProgressCupid.c, so a plain strong extern would
++ * fail its arm64e authenticated-pointer resolve; the strong BootProgressCupid.c definition
++ * overrides this weak stub in the full kernel link. The fallback is extern "C" so it has
++ * the same mangling as the package definition. */
++extern "C" {
++__attribute__((weak))
++void boot_progress_halt_diag(const char *where, unsigned int type, unsigned long info,
++    unsigned long lr, unsigned long pc)
++{
++	(void)where; (void)type; (void)info; (void)lr; (void)pc;
++}
++}
++#endif
++
+ int
+ PEHaltRestartInternal(unsigned int type, uint32_t details)
+ {
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++	/* Record the first halt/restart request before the 30s shutdown-timeout
++	 * thread_call can panic in IOShutdownNotificationsTimedOut. LR is the return
++	 * address into the caller; pc approximates the caller's BL address (LR - 4). */
++	{
++		unsigned long hr = (unsigned long)__builtin_return_address(0);
++		boot_progress_halt_diag("PEHaltRestartInternal", type,
++		    (unsigned long)details, hr, hr >= 4 ? hr - 4 : hr);
++	}
++#endif
+ 	IOPMrootDomain    *pmRootDomain;
+ 	AbsoluteTime      deadline;
+ 	thread_call_t     shutdown_hang;
+diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
+index debe808..297c2ce 100644
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -907,10 +907,29 @@ ml_get_machine_mem(void)
+ 	return machine_info.memory_size;
+ }
+ 
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++/* cupid 0044: weak no-op fallback, same pattern as the 0042 handoff stub and the
++ * IOPlatformExpert.cpp stub above; see the comment there for the bootstrap-link reason. */
++__attribute__((weak))
++void
++boot_progress_halt_diag(const char *where, unsigned int type, unsigned long info,
++    unsigned long lr, unsigned long pc)
++{
++	(void)where; (void)type; (void)info; (void)lr; (void)pc;
++}
++#endif
++
+ __attribute__((noreturn))
+ void
+ halt_all_cpus(boolean_t reboot)
+ {
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++	{
++		unsigned long hr = (unsigned long)__builtin_return_address(0);
++		boot_progress_halt_diag("halt_all_cpus", (unsigned int)reboot, 0UL,
++		    hr, hr >= 4 ? hr - 4 : hr);
++	}
++#endif
+ 	if (reboot) {
+ 		printf("MACH Reboot\n");
+ 		PEHaltRestart(kPERestartCPU);
+diff --git a/osfmk/kern/boot_progress.h b/osfmk/kern/boot_progress.h
+index 8589079..c6e9abc 100644
+--- a/osfmk/kern/boot_progress.h
++++ b/osfmk/kern/boot_progress.h
+@@ -45,6 +45,7 @@ void boot_progress_user_abort(void *, unsigned, uint64_t);
+ void boot_progress_critical_exit(int, char *, unsigned long);
+ void boot_progress_process_stage(int, const char *, const char *);
+ void boot_progress_exit(int, const char *, int, unsigned, uint64_t);
++void boot_progress_halt_diag(const char *, unsigned int, unsigned long, unsigned long, unsigned long);
+ #else
+ #define boot_progress_init() ((void)0)
+ #define boot_progress_start() ((void)0)
+@@ -59,5 +60,6 @@ static inline void boot_progress_putc(char c) { (void)c; }
+ #define boot_progress_critical_exit(...) ((void)0)
+ #define boot_progress_process_stage(...) ((void)0)
+ #define boot_progress_exit(...) ((void)0)
++#define boot_progress_halt_diag(...) ((void)0)
+ #endif
+ #endif
