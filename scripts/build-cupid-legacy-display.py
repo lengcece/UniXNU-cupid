@@ -223,11 +223,11 @@ def compile_source(source, obj, recipe, extra_flags=()):
 objects = []
 late_objects = []
 
+# Only the post-processed .late.o copies enter the archive; keeping the original objects here too
+# duplicates every NativeLegacyDisplay/NativeGOPPresenter symbol (run 51363928507, 130 duplicates).
 legacy_obj = compile_source(GOP_DIR / 'NativeLegacyDisplay.cpp', OUT / 'NativeLegacyDisplay.o', cxx_recipe, common_flags)
-objects.append(legacy_obj)
 
 presenter_obj = compile_source(GOP_DIR / 'NativeGOPPresenter.cpp', OUT / 'NativeGOPPresenter.o', cxx_recipe, common_flags)
-objects.append(presenter_obj)
 
 # CPU-scanout Legacy path does not use NativeMobileDisplay.cpp (which imports the real
 # IOMobileFramebuffer class not present in this no-GPU kernel); sheng 34d454f1 compiles only
