@@ -292,6 +292,14 @@ jobs:
           git -c advice.detachedHead=false checkout --detach 53f49cd506aa8e07adcfda22a620a2c70671e5b6
           test "$(git rev-parse HEAD)" = 53f49cd506aa8e07adcfda22a620a2c70671e5b6
           echo "GopFramebuffer at $(git rev-parse --short HEAD)"
+          # unixnu build kernel runs `git submodule update --init --recursive`, which would
+          # reset a clean submodule back to the old parent gitlink e47c1b8. Record the new
+          # gitlink in this ephemeral UniXNU checkout so the assembled tree keeps 53f49cd.
+          cd ../..
+          git add drivers/GopFramebuffer
+          git -c user.name="cupid-ci" -c user.email="cupid-ci@localhost" commit -q -m "cupid: pin GopFramebuffer 53f49cd"
+          test "$(git rev-parse HEAD:drivers/GopFramebuffer)" = 53f49cd506aa8e07adcfda22a620a2c70671e5b6
+          echo "UniXNU gitlink GopFramebuffer $(git rev-parse --short HEAD:drivers/GopFramebuffer)"
 
       - name: Restore the Data seed
         id: data-cache
