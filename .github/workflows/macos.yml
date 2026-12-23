@@ -273,6 +273,26 @@ jobs:
           print("status resolves the iOS 27 arm64e profile, the sm8450 source and the cupid defconfig")
           PY
 
+      - name: Pin the GopFramebuffer display source
+        working-directory: UniXNU
+        run: |
+          # The pinned UniXNU submodule points at old GopFramebuffer e47c1b8, which lacks the
+          # CPU-scanout headers required by build-cupid-legacy-display.py (NativeDpuBackend.h,
+          # NativeLatchSchedule.h, NativeScanReturn.h, NativeSnapshotPin.h, NativeTimedPresent.h).
+          # Pin the reviewed upstream HEAD 53f49cd after unixnu fetch has initialized the submodule.
+          cd drivers/GopFramebuffer
+          if ! git cat-file -e 53f49cd506aa8e07adcfda22a620a2c70671e5b6^{commit} 2>/dev/null; then
+            git fetch --depth 1 origin 53f49cd506aa8e07adcfda22a620a2c70671e5b6 || {
+              if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+                git fetch --unshallow --no-tags origin
+              fi
+              git fetch origin 53f49cd506aa8e07adcfda22a620a2c70671e5b6
+            }
+          fi
+          git -c advice.detachedHead=false checkout --detach 53f49cd506aa8e07adcfda22a620a2c70671e5b6
+          test "$(git rev-parse HEAD)" = 53f49cd506aa8e07adcfda22a620a2c70671e5b6
+          echo "GopFramebuffer at $(git rev-parse --short HEAD)"
+
       - name: Restore the Data seed
         id: data-cache
         uses: actions/cache/restore@v4
