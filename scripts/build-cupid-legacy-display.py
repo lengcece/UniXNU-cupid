@@ -185,7 +185,7 @@ c_recipe = read_recipe('build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPM
 
 common_flags = ['-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-incompatible-sysroot',
                 '-Wno-c99-designator', '-Wno-missing-field-initializers', '-Wno-missing-designated-field-initializers',
-                '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion', '-Wno-unnecessary-virtual-specifier',
+                '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion',
                 '-Wno-overloaded-virtual']
 
 

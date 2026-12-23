@@ -247,7 +247,7 @@ def compile_source(source, obj, recipe, extra_flags):
 
 common_flags = ['-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-incompatible-sysroot', '-Wno-c99-designator',
                 '-Wno-missing-field-initializers', '-Wno-missing-designated-field-initializers', '-Wno-reorder-init-list',
-                '-Wno-deprecated-enum-enum-conversion', '-Wno-unnecessary-virtual-specifier']
+                '-Wno-deprecated-enum-enum-conversion']
 # Gts8GpuProbe.cpp and the adreno sources were built with -Wno-overloaded-virtual on gts8wifi.
 gts8_flags = common_flags + ['-Wno-overloaded-virtual']
 
