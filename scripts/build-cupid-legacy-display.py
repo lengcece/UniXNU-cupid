@@ -166,9 +166,13 @@ missing_gop = [name for name in GOP_SOURCES if not (GOP_DIR / name).is_file()]
 if missing_gop:
     raise SystemExit('GopFramebuffer component is missing: ' + ', '.join(missing_gop))
 
-PROBE_CPP = ROOT / 'package/CupidLegacyDisplayProbe.cpp'
-SURFACE_CPP = ROOT / 'package/LegacyDisplaySurface27.cpp'
-SUPPORT_C = ROOT / 'package/LegacyDisplaySupport27.c'
+# The board package is mounted as kits/<kit> in the assembled tree (same lookup as
+# build-cupid-adreno730.py); fall back to tree/package for standalone local runs.
+KITS = ROOT / 'kits'
+BOARD = next((p.parent for p in sorted(KITS.glob('*/Gts8GpuProbe.cpp'))), ROOT / 'package')
+PROBE_CPP = BOARD / 'CupidLegacyDisplayProbe.cpp'
+SURFACE_CPP = BOARD / 'LegacyDisplaySurface27.cpp'
+SUPPORT_C = BOARD / 'LegacyDisplaySupport27.c'
 missing_local = [str(p) for p in (PROBE_CPP, SURFACE_CPP, SUPPORT_C) if not p.is_file()]
 if missing_local:
     raise SystemExit('missing board display sources: ' + ', '.join(missing_local))
@@ -208,7 +212,7 @@ def compile_source(source, obj, recipe, extra_flags=()):
         elif not value.startswith('-W'):
             command.append(value)
         i += 1
-    command += ['-I', str(OUT), '-I', str(GOP_DIR), '-I', str(ROOT / 'package'),
+    command += ['-I', str(OUT), '-I', str(GOP_DIR), '-I', str(BOARD),
                 '-I', str(ROOT / '.cache/xnu-work/osfmk'), '-I', str(recipe['directory'])] + list(extra_flags)
     result = subprocess.run(command, cwd=recipe['directory'], capture_output=True, text=True)
     if result.returncode:
