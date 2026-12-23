@@ -30,6 +30,46 @@ iokit_physical_descriptor_close_notify(void *md, void (*handler)(void *), void *
     return 46; /* KERN_NOT_SUPPORTED */
 }
 
+
+/* Cupid has no sheng DPU vblank/standby hooks (CPU scanout bring-up). These weak
+ * definitions satisfy the ptrauth address-taken references in GopFramebuffer's
+ * NativeLegacyDisplay.cpp without enabling any hardware vblank path. */
+void __attribute__((weak))
+sheng_gpu_note_display_wait(void)
+{
+}
+
+int __attribute__((weak))
+sheng_dpu_vblank_register(void (*cb)(void *), void *ctx)
+{
+    (void)cb;
+    (void)ctx;
+    return -1;
+}
+
+void __attribute__((weak))
+sheng_dpu_vblank_arm(bool enable)
+{
+    (void)enable;
+}
+
+uint64_t __attribute__((weak))
+sheng_dpu_vblank_last_abs(void)
+{
+    return 0;
+}
+
+void __attribute__((weak))
+sheng_display_standby_notify(bool off)
+{
+    (void)off;
+}
+
+void __attribute__((weak))
+sheng_display_standby_wait_awake(void)
+{
+}
+
 bool __attribute__((weak))
 ml_static_mfree_prepare(uintptr_t vaddr, size_t size)
 {
