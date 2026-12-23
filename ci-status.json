@@ -1,6 +1,25 @@
 {
-  "run_id": "51313572469",
-  "conclusion": "cancelled",
-  "updated": "2026-12-23T10:54:02Z",
-  "artifacts": []
+  "run_id": "51313581518",
+  "conclusion": "failure",
+  "updated": "2026-12-23T10:59:15Z",
+  "artifacts": [
+    {
+      "name": "cupid-data-seed-nogpu",
+      "size": 610420,
+      "id": 17655345837,
+      "expired": false
+    },
+    {
+      "name": "cupid-native-symbols-nogpu",
+      "size": 73467,
+      "id": 17654906574,
+      "expired": false
+    },
+    {
+      "name": "cupid-ios27-kernel-logs-nogpu",
+      "size": 169610,
+      "id": 17654512265,
+      "expired": false
+    }
+  ]
 }
