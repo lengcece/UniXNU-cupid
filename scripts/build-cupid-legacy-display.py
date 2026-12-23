@@ -262,7 +262,10 @@ __attribute__((weak)) bool native_dpu_ubwc_companion_matches(uint64_t anchor_pa,
 objects.append(compile_source(stubs_c, OUT / 'CupidLegacyDisplayStubs.o', c_recipe,
                               [f for f in common_flags if not f.startswith('-Wno-c99')]))
 
-objects.append(compile_source(abi_cpp, OUT / 'OriginalLegacyFramebufferABI.o', cxx_recipe, common_flags))
+# Keep the generator's OriginalLegacyFramebufferABI.cpp only as reviewed ABI provenance: it defines
+# empty stubs for every non-pure opaque slot, while original-bindings.S already binds those exact
+# symbols to the original kernel addresses. Compiling both causes 322 duplicate symbols in the final
+# link (run 51356917433), and sheng's builder likewise links only original-bindings.o from this pair.
 objects.append(compile_source(PROBE_CPP, OUT / 'CupidLegacyDisplayProbe.o', cxx_recipe, common_flags))
 objects.append(compile_source(SURFACE_CPP, OUT / 'LegacyDisplaySurface27.o', cxx_recipe, common_flags))
 objects.append(compile_source(SUPPORT_C, OUT / 'LegacyDisplaySupport27.o', c_recipe,
