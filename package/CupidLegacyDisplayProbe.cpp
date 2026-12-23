@@ -28,7 +28,7 @@ extern "C" void native_gop_presenter_static_init(void) __asm__("__GLOBAL__sub_I_
 extern "C" IOService *native_gop_presenter_create(void);
 
 // Boot progress: yield only. boot_progress_handoff() (GPU probe launcher) is intentionally not referenced.
-extern "C" void boot_progress_display_yield(void) __attribute__((weak_import));
+extern "C" void boot_progress_display_yield(void);
 
 extern "C" {
 volatile uint32_t native_legacy_stage;

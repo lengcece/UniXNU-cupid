@@ -223,11 +223,29 @@ def compile_source(source, obj, recipe, extra_flags=()):
 objects = []
 late_objects = []
 
+# GopFramebuffer 53f49cd marks every optional Adreno/DPU/UFS/sheng hook __attribute__((weak_import)).
+# Even when the weak fallback is defined in another archive member, Mach-O keeps a chained-fixup
+# import record for the referenced weak_import symbol, and emit_prelink.py rejects the kernel with
+# "ValueError: Chained fixup imports are not supported" (run 51372910471). Compile sanitized copies
+# with the weak_import attributes stripped (file basenames preserved so __GLOBAL__sub_I_* symbol
+# names are unchanged); the weak fallbacks below then satisfy every reference at static link time.
+SANITIZED_GOP_DIR = OUT / 'gop-src'
+SANITIZED_GOP_DIR.mkdir(parents=True, exist_ok=True)
+def sanitized_gop_source(name):
+    text = (GOP_DIR / name).read_text()
+    count = text.count('__attribute__((weak_import))')
+    require(count > 0 or name == 'NativeGOPPresenter.cpp',
+            'expected weak_import declarations in %s' % name)
+    dst = SANITIZED_GOP_DIR / name
+    dst.write_text(text.replace('__attribute__((weak_import))', ''))
+    return dst
+sanitized_sources = [sanitized_gop_source(n) for n in ('NativeLegacyDisplay.cpp', 'NativeGOPPresenter.cpp')]
+
 # Only the post-processed .late.o copies enter the archive; keeping the original objects here too
 # duplicates every NativeLegacyDisplay/NativeGOPPresenter symbol (run 51363928507, 130 duplicates).
-legacy_obj = compile_source(GOP_DIR / 'NativeLegacyDisplay.cpp', OUT / 'NativeLegacyDisplay.o', cxx_recipe, common_flags)
+legacy_obj = compile_source(sanitized_sources[0], OUT / 'NativeLegacyDisplay.o', cxx_recipe, common_flags)
 
-presenter_obj = compile_source(GOP_DIR / 'NativeGOPPresenter.cpp', OUT / 'NativeGOPPresenter.o', cxx_recipe, common_flags)
+presenter_obj = compile_source(sanitized_sources[1], OUT / 'NativeGOPPresenter.o', cxx_recipe, common_flags)
 
 # CPU-scanout Legacy path does not use NativeMobileDisplay.cpp (which imports the real
 # IOMobileFramebuffer class not present in this no-GPU kernel); sheng 34d454f1 compiles only
@@ -258,6 +276,27 @@ __attribute__((weak)) bool native_dpu_retain_ubwc_companion(uint64_t anchor_pa,
 __attribute__((weak)) bool native_dpu_ubwc_companion_matches(uint64_t anchor_pa,
     const struct IOMemoryDescriptor *comp_desc, bool cur_active)
 { (void)anchor_pa; (void)comp_desc; (void)cur_active; return false; }
+/* Remaining optional hooks referenced by NativeLegacyDisplay.cpp 53f49cd. BootProgressCupid.c
+ * normally provides a strong boot_progress_display_yield (the weak fallback only keeps the
+ * display archive self-contained). */
+struct NativeAdrenoSurfaceFenceInfo;
+__attribute__((weak)) bool native_adreno_fences(uint32_t *submitted, uint32_t *retired)
+{ (void)submitted; (void)retired; return false; }
+__attribute__((weak)) bool native_adreno_fences_detail(uint32_t *a, uint32_t *b, uint32_t *c)
+{ (void)a; (void)b; (void)c; return false; }
+__attribute__((weak)) bool native_adreno_surface_fence(uint64_t first_pa, uint64_t mid_pa,
+    uint64_t last_pa, struct NativeAdrenoSurfaceFenceInfo *info)
+{ (void)first_pa; (void)mid_pa; (void)last_pa; (void)info; return false; }
+__attribute__((weak)) void native_adreno_register_display_wake(void (*cb)(void *ctx), void *ctx)
+{ (void)cb; (void)ctx; }
+__attribute__((weak)) void native_adreno_arm_display_watch(uint32_t r0Target, uint32_t r1Target,
+    uint32_t globalTarget, bool useSurface)
+{ (void)r0Target; (void)r1Target; (void)globalTarget; (void)useSurface; }
+__attribute__((weak)) void native_adreno_disarm_display_watch(void) { }
+__attribute__((weak)) uint32_t native_ufs_dpu_map(unsigned slot, const uint64_t *pages, unsigned count)
+{ (void)slot; (void)pages; (void)count; return 0; }
+__attribute__((weak)) volatile uint32_t native_ufs_dpu_state = 0;
+__attribute__((weak)) void boot_progress_display_yield(void) { }
 """)
 objects.append(compile_source(stubs_c, OUT / 'CupidLegacyDisplayStubs.o', c_recipe,
                               [f for f in common_flags if not f.startswith('-Wno-c99')]))
@@ -399,6 +438,7 @@ def source_name(path):
         return str(path)
 
 sources = [GOP_DIR / name for name in GOP_SOURCES]
+sources += sanitized_sources
 sources += [ABI_PATH, abi_header, abi_cpp, PROBE_CPP, SURFACE_CPP, SUPPORT_C, stubs_c,
             ROOT / 'scripts/build-cupid-legacy-display.py']
 source_sha = {source_name(p): sha(p) for p in sources if p.is_file()}
