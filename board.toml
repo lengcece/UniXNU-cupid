@@ -108,7 +108,7 @@ kernel_args = ["-v", "serial=3", "debug=0x14e", "kt_fixed_zones=120", "-no_slto_
   # Legacy display, CPU scanout first revision. Bound to the reviewed cupid 24A446 fixture (379 slots);
   # fb-gpu=0 / dpu-scanout=0 deliberately do not carry the SM8550 DPU addresses. offline-legacy-* hooks are
   # wired by the offline component-load probe and legacy-start patches in patches/xnu/.
-  "offline-mobile-graphics-load=1", "offline-legacy-register=1", "offline-legacy-gop=1", "offline-legacy-phase=4",
+  "offline-mobile-graphics-load=1", "offline-legacy-pm=1", "offline-legacy-register=1", "offline-legacy-gop=1", "offline-legacy-phase=4",
   "offline-legacy-cpu-present=1", "offline-legacy-unit-scale=2", "offline-legacy-validate=1", "offline-legacy-transfer=1",
   "vsync=60", "fb-gpu=0", "dpu-scanout=0",
   # GPU line (Adreno 730). gts8-gpu=<mode>: 10 = bring up + publish the Metal accelerator when the board's late probe
