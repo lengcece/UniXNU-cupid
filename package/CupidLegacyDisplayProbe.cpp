@@ -97,7 +97,7 @@ native_legacy_prepare_scanout(void)
     native_legacy_prepare_attempts = 1;
     // First prepare, before the first accepted swap: hand the firmware scanout over to the display and
     // stop the CPU progress page from painting over it. Does not arm any GPU probe.
-    if (!progress_yielded && boot_progress_display_yield) {
+    if (!progress_yielded) {
         boot_progress_display_yield();
         progress_yielded = true;
     }
