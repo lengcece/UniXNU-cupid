@@ -83,11 +83,12 @@ native_legacy_status_rows(char *row1, char *row2, unsigned cap)
              native_legacy_surface_status, native_legacy_surface_found,
              native_legacy_probe_match, native_legacy_start_result,
              native_legacy_dt_attached, progress_yielded ? 1u : 0u);
-    snprintf(row2, cap, "lg cli=%u pid=%d pre=%u sw=%u/%u xf=%u/%d",
+    snprintf(row2, cap, "lg cli=%u pid=%d pre=%u sw=%u/%u xf=%u/%d pm=%u/%d",
              native_legacy_client_calls, native_legacy_client_pid,
              native_legacy_prepare_calls, native_legacy_swap_validation_calls,
              native_legacy_swap_validation_result, native_legacy_transfer_calls,
-             (int)native_legacy_transfer_status);
+             (int)native_legacy_transfer_status,
+             native_legacy_pm_stage, native_legacy_pm_status);
 }
 
 __attribute__((noinline)) static void
