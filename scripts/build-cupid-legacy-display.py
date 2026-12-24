@@ -236,8 +236,17 @@ def sanitized_gop_source(name):
     count = text.count('__attribute__((weak_import))')
     require(count > 0 or name == 'NativeGOPPresenter.cpp',
             'expected weak_import declarations in %s' % name)
+    text = text.replace('__attribute__((weak_import))', '')
+    # With weak_import stripped, clang treats &native_ufs_dpu_state (an extern data object) as
+    # always non-null and rejects the probe with -Werror,-Wpointer-bool-conversion; the high-bit
+    # state test already covers the absent-strong-definition case (weak fallback is zero).
+    bad_state_test = ('if(mode<2 || !&native_ufs_dpu_map || !&native_ufs_dpu_state || '
+                      '!(native_ufs_dpu_state>>31) || !primary)return;')
+    if bad_state_test in text:
+        text = text.replace(bad_state_test,
+                            'if(mode<2 || !(native_ufs_dpu_state>>31) || !primary)return;')
     dst = SANITIZED_GOP_DIR / name
-    dst.write_text(text.replace('__attribute__((weak_import))', ''))
+    dst.write_text(text)
     return dst
 sanitized_sources = [sanitized_gop_source(n) for n in ('NativeLegacyDisplay.cpp', 'NativeGOPPresenter.cpp')]
 
