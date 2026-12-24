@@ -1130,6 +1130,132 @@
       "original_sha256": "e54771629d65498f627e64abfc9938f6c6e4d86062da80bb880052884e2d3d26",
       "native_symbol": "_task_reference_external",
       "evidence": "Follows task_deallocate_grp as in task_ref.c: NULL check, task_require (the proc that precedes the task must be in zone 0x1a), then an atomic increment of the task refcount (+0x10) with the os_ref overflow check, which is task_reference_external without reference groups. No symbol in the original image; CoreAnalyticsFamily, IOGPUFamily, IOHIDFamily, IOReportFamily and IOSurface call it (kext task_reference). Bytes, size (140) and callers verified directly in the pinned iPhone17,2 24A446 kernelcache at 0xfffffff00ac20880."
+    },
+    {
+      "original": "0xfffffff00abffae8",
+      "original_size": 856,
+      "original_sha256": "e0c3e9d9159c423c90b8ac5bb716871673052223f06a40dd22886f14d8d71940",
+      "native_symbol": "_sched_disable_acc_rail",
+      "evidence": "Original 856 B disassembly checks/clears accelerated-rail state and wakes threads through waitq_wakeup64_thread (\"sched_prim.c\", \"thread_wakeup_thread\", \"called with THREAD_NULL\"); matches native _sched_disable_acc_rail. Referenced by ApplePMGR slot 0x80e3a58. Native size is 484 B because DEVELOPMENT-only checks differ, so bind by reviewed evidence rather than shape."
+    },
+    {
+      "original": "0xfffffff00abff7fc",
+      "original_size": 748,
+      "original_sha256": "eb5736547143044e94793c95a3300f7da1c728f153d22bd45793c8b4894bb207",
+      "native_symbol": "_sched_enable_acc_rail",
+      "evidence": "Original 748 B disassembly inlines die_and_cluster_to_cpu_mask loop (stride 0x58) under cluster_powerdown_lock and calls sched_update_powered_cores_drops_lock/pulled_thread_queue_flush; matches native _sched_enable_acc_rail. ApplePMGR slot 0x80e3a60."
+    },
+    {
+      "original": "0xfffffff00ac26044",
+      "original_size": 84,
+      "original_sha256": "15e9c81465efac6623f23e50ec9ccfe028aa75f4b8d009b2ad9962c2639727a8",
+      "native_symbol": "_thread_set_allocation_name",
+      "evidence": "Original 84 B manipulates the current thread TLS kstate allocation-name field at +0xc0 and returns the old name; exact native _thread_set_allocation_name behavior. IOGPUFamily slot 0x829caa8."
+    },
+    {
+      "original": "0xfffffff00ac9033c",
+      "original_size": 144,
+      "original_sha256": "d94bc6374125c24af3605a9e733d5f264fdb0187481b265fab3c2cb203febbc0",
+      "native_symbol": "_vm_kernel_addrhide",
+      "evidence": "Direct callee of the observed IOSurface panic at 0xa32e11c (call site 0xa32e118 bl 0xa35d0bc -> GOT slot 0x8321940). Original 144 B sits between _vm_kernel_addrhash and _vm_kernel_addrperm_external; disassembly matches XNU vm_kern.c vm_kernel_addrhide() and native _vm_kernel_addrhide. Used by IOGPUFamily slot 0x829cae0 and IOSurface slot 0x8321940."
+    },
+    {
+      "original": "0xfffffff00aca1d30",
+      "original_size": 32,
+      "original_sha256": "5fb51dd740f43c93bdf2a80fe754b033423025c869862799b89c4b5b92f72325",
+      "native_symbol": "_vm_map_page_size",
+      "evidence": "Original 32 B returns default page size 1<<14 when x0 is null, else reads the map page-shift field and returns 1<<shift; matches native _vm_map_page_size. IOGPUFamily slot 0x829cae8."
+    },
+    {
+      "original": "0xfffffff00ad3c5b8",
+      "original_size": 352,
+      "original_sha256": "96760776384a8ee4cdf01a6fd4b995b7981bbf772dcbb34ac91bd5087b96ef78",
+      "native_symbol": "_ml_arm_sleep",
+      "evidence": "Original 352 B contains literal 0x50535553 (\"SUSP\"), stores cpu_sleep_token/wake_abstime and calls the platform sleep path; matches native _ml_arm_sleep. AppleARMPlatform slot 0x7f0c188."
+    },
+    {
+      "original": "0xfffffff00ad3d814",
+      "original_size": 16,
+      "original_sha256": "d2270f6d035f4193bfbf3470d3d5d6ac58af5ce52256fbc168adf60dc8941e69",
+      "native_symbol": "_ml_get_wake_timebase",
+      "evidence": "Original 16 B loads the wake timebase global written by _ml_arm_sleep and returns it; exact native _ml_get_wake_timebase behavior. AppleARMPlatform slot 0x7f0c1d0."
+    },
+    {
+      "original": "0xfffffff00ad449d0",
+      "original_size": 72,
+      "original_sha256": "70c01cf568a210d3abd5353036159dfac4da5df7290c552ff007139d1bec104c",
+      "native_symbol": "_ml_stack_remaining",
+      "evidence": "Original 72 B reads the current thread TLS stack bounds and returns remaining stack; matches native _ml_stack_remaining. IOCryptoAcceleratorFamily slot 0x827ce68."
+    },
+    {
+      "original": "0xfffffff00b09d494",
+      "original_size": 16,
+      "original_sha256": "032ea573b15cf68c86914eacb5f1f523b2c9e799467781618e55fce918bed526",
+      "native_symbol": "_dtrace_enable_nullop",
+      "evidence": "Original 16 B returns [tpidr_el1 + 0x6f8], the current thread iomd_faultable_access_buffer_provider accessor; native XNU is built HAS_MTE=0 and omits that symbol. The IOStorageFamily caller (slot 0x83199f8) falls back to _current_task when this returns NULL, so binding to a native zero-return nullop preserves the no-MTE behavior."
+    },
+    {
+      "original": "0xfffffff00b2ab224",
+      "original_size": 480,
+      "original_sha256": "3f21607e62db53e169f450e71e5709d99c453f12a5b7660017fe5b0217d36d94",
+      "native_symbol": "__ZN12IOUserClient27CopyClientEntitlements_ImplEPP12OSDictionary",
+      "evidence": "Original 480 B is a new iOS 27 IOService DriverKit RPC client stub taking (OSString *methodName, bool, OSDictionary *args, OSDictionary **out, callback) and invoking OSMetaClassBase::Invoke (0xb384b30) with msgid 0xbf66f4287c60ef85. Its server-side default _Impl at 0xb37f940 is a tiny return kIOReturnUnsupported (0xe00002c7). Native XNU lacks this new IOService method; binding to native IOUserClient::CopyClientEntitlements_Impl (bti c; mov w0,#0xe00002c7; ret) reproduces the no-user-server error path and leaves out unchanged. AppleARMPlatform slots 0x7f0c090."
+    },
+    {
+      "original": "0xfffffff00b4182c8",
+      "original_size": 16,
+      "original_sha256": "270e3f8691f72932d5b54c15ba75782fa0a900b4afe6ad4133552961da730434",
+      "native_symbol": "_hw_spin_always_return",
+      "evidence": "Original 16 B tail-calls the panic string \"unsupported AppleImage4 interface @%s:%d\" at txm.c:1649, i.e. txm_image4_storage_data fallback. AppleImage4 only calls it when code_signing_configuration reports CS_MONITOR_TYPE_PPL (1); TXM/cupid skips it. Native lacks TXM stub symbol; map to a zero-return nullop so this unsupported path cannot panic unexpectedly."
+    },
+    {
+      "original": "0xfffffff00b11b6ec",
+      "original_size": 236,
+      "original_sha256": "64b850f3efe47508450e74ae0ff9b53830638e158e7047a486e3ffa031fe916e",
+      "native_symbol": "_random_stop",
+      "evidence": "Original 236 B is an AMFI secure-entitlements helper: validates the task, takes a task-map reference, dispatches the new image4 monitor RPC selector 0x2c, and returns NULL/error when unavailable. Its AMFI caller ignores the return status and reads only the output pointer, which is preinitialized to NULL; binding to a zero-return nullop safely yields no secure entitlements without touching kernel structures whose iOS 27 offsets differ."
+    },
+    {
+      "original": "0xfffffff00b11adb0",
+      "original_size": 8,
+      "original_sha256": "224d4df0836ae187285a713f6eab38d506f106d5205135a58ab1548d5684fce9",
+      "native_symbol": "_garbage_collect_provisioning_profiles",
+      "evidence": "Original 8 B thunk immediately branches to the iOS 27 provisioning-profile garbage collector that walks the code-signing monitor profile list under a rwlock and frees collected entries. Native _garbage_collect_provisioning_profiles is the existing same-purpose routine; binding preserves garbage-collection semantics instead of skipping cleanup. AMFI caller slot 0x80c81e0."
+    },
+    {
+      "original": "0xfffffff00b11beac",
+      "original_size": 120,
+      "original_sha256": "69c79bbdc700d2f455f9d929843b25f8c0833633985a4f2d6ec2bccea2a5125c",
+      "native_symbol": "_random_reset",
+      "evidence": "Original 120 B builds new image4 monitor dispatch request selector 0x34 with 3 arguments, calls the new generic dispatcher at 0xb11bfe0, and returns a u16 status. Its AppleImage4 caller ignores the return value; binding to a native zero-return nullop is safe."
+    },
+    {
+      "original": "0xfffffff00b11bf24",
+      "original_size": 108,
+      "original_sha256": "72abaa8d166a02ed91abdb764de5358615cc43a6144af1530a34805e4b37726b",
+      "native_symbol": "_devfs_sync",
+      "evidence": "Original 108 B builds new image4 monitor dispatch request selector 0x35 with 1 argument, calls 0xb11bfe0, and returns a u16 status. Its AppleImage4 caller ignores the return value; binding to a native zero-return nullop is safe."
+    },
+    {
+      "original": "0xfffffff00b11bf90",
+      "original_size": 32,
+      "original_sha256": "4feb057fa2d5a965daad5206aaffd7982f9b9922871df015fe5849e8ae6926c1",
+      "native_symbol": "_routefs_sync",
+      "evidence": "Original 32 B null-checks 4 arguments then tail-calls 0xb11e068, the new image4 monitor wrapper for selector 0x36 that copies payload/manifest regions and dispatches through 0xb11bfe0. Called from Image4UserClient::objectLoad supplemental-root path; native XNU lacks this new monitor RPC. Binding to a zero-return nullop reports success without performing any kernel-side monitor registration."
+    },
+    {
+      "original": "0xfffffff00b11bfb0",
+      "original_size": 24,
+      "original_sha256": "e3da35c8068fc9727ddcb166b587e836a1300df9ec2618803b67ce028e37db35",
+      "native_symbol": "_mdevclose",
+      "evidence": "Original 24 B null-checks 2 arguments then tail-calls 0xb11e1a0, the new image4 monitor wrapper for selector 0x37 (local-policy load). Native XNU lacks this new monitor RPC; binding to a zero-return nullop reports success without kernel-side side effects."
+    },
+    {
+      "original": "0xfffffff00b32cf8c",
+      "original_size": 308,
+      "original_sha256": "51508b5d53a929e37a741234e67e7b7011baff3b3c20c56cf6a3982bb5c792f3",
+      "native_symbol": "_fseventsclose",
+      "evidence": "Original 308 B is an IOSurface kdebug-only helper gated by kdebug_debugid_enabled(0x5410004); when the debugid is disabled it returns 0 immediately, and otherwise walks IOMemoryDescriptor virtual methods for tracing. Native zero-return nullop matches the default debug-disabled path."
     }
   ],
   "data": [
