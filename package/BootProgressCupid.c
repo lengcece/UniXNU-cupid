@@ -33,6 +33,8 @@ extern volatile uint32_t native_data_persist_gpt, native_data_persist_gpt_after,
 extern volatile uint32_t native_keyevents_stage;
 extern volatile int native_keyevents_status;
 extern volatile uint32_t native_keyevents_refused_opens;
+/* Implemented in CupidLegacyDisplayProbe.cpp; weak no-op in generated display stubs. */
+extern void native_legacy_status_rows(char *row1, char *row2, unsigned cap);
 
 /* Adreno 730 bring-up entries, normally compiled into build/adreno740/libAdreno740.a. These weak fallback
  * definitions keep the boot-progress archive linkable when the GPU archive is dropped; the strong probe
@@ -69,6 +71,10 @@ static unsigned gpu_handoff_started, gpu_mode;
 static volatile unsigned video_seen;
 static unsigned video_w, video_h, video_rb, video_depth, video_rawdepth, video_display, video_rotate;
 static unsigned long long video_phys;
+/* Last exec attempt summary (all processes), updated before the history ring can scroll. */
+static unsigned exec_total, exec_failures;
+static int exec_last_pid, exec_last_ret;
+static char exec_last_name[BP_WATCH_NAME];
 
 static uint64_t
 ticks(void)
@@ -99,6 +105,33 @@ release(void)
 /* Fixed last-watched-event slot: separate from the BP_HISTORY ring so a later
  * milestone cannot evict the launchd/daemon event the bring-up page keeps showing.
  * Called only from the enabled, boot-progress archive entries below. */
+static int
+watch_prefix(const char *name, const char *prefix)
+{
+	if (!name) {
+		return 0;
+	}
+	while (*prefix) {
+		if (*name++ != *prefix++) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static int
+watch_name(const char *name)
+{
+	return watch_prefix(name, "SpringBoard") || watch_prefix(name, "backboardd") ||
+	    watch_prefix(name, "runningboardd") || watch_prefix(name, "launchd") ||
+	    watch_prefix(name, "WindowServer") || watch_prefix(name, "loginwindow") ||
+	    watch_prefix(name, "FrontBoard") || watch_prefix(name, "BoardServices") ||
+	    watch_prefix(name, "assertiond") || watch_prefix(name, "watchdogd") ||
+	    watch_prefix(name, "lsd") || watch_prefix(name, "keybagd") ||
+	    watch_prefix(name, "cfprefsd") || watch_prefix(name, "containermanagerd") ||
+	    watch_prefix(name, "PreBoard") || watch_prefix(name, "preboard");
+}
+
 static void
 watch_record(int pid, const char *name, const char *text)
 {
@@ -109,14 +142,38 @@ watch_record(int pid, const char *name, const char *text)
 	bp_copy_n(state.watch.text, sizeof(state.watch.text), text);
 }
 
+void
+boot_progress_exec_note(int pid, const char *name, int ret)
+{
+	unsigned now;
+
+	if (!enabled || !take()) {
+		return;
+	}
+	now = seconds();
+	exec_total++;
+	if (ret != 0) {
+		exec_failures++;
+	}
+	exec_last_pid = pid;
+	exec_last_ret = ret;
+	bp_copy_n(exec_last_name, sizeof(exec_last_name), name ? name : "");
+	state.activity_at = now;
+	release();
+}
+
 static void
 draw(unsigned now)
 {
 	char row[BP_COLS];
+	char legacy_row1[96], legacy_row2[96];
 
 	if (!display.bound) {
 		return;
 	}
+	legacy_row1[0] = 0;
+	legacy_row2[0] = 0;
+	native_legacy_status_rows(legacy_row1, legacy_row2, sizeof(legacy_row1));
 	snprintf(row, sizeof(row), "cupid bring-up t=%us idle=%us IRQ=%u procs=%d free=%u",
 	    now, now - state.activity_at, irq_count, nprocs, vm_page_free_count);
 	bp_line(&display, 0, row, 0xffffffff);
@@ -125,6 +182,9 @@ draw(unsigned now)
 	    (unsigned long long)native_ufs_verified_blocks,
 	    (unsigned long long)native_ufs_block_failures);
 	bp_line(&display, 1, row, 0xff00ff00);
+	snprintf(row, sizeof(row), "exec n=%u fail=%u last=%d:%.24s ret=%d",
+	    exec_total, exec_failures, exec_last_pid, exec_last_name, exec_last_ret);
+	bp_line(&display, 2, row, 0xffc0c0c0);
 	for (unsigned i = 0; i < BP_HISTORY; i++) {
 		unsigned index = (state.history_count + BP_HISTORY - 1 - i) % BP_HISTORY;
 		if (!state.history[index].text[0]) {
@@ -140,6 +200,8 @@ draw(unsigned now)
 		}
 		bp_line(&display, 10 + i, state.logs[index], 0xffc0c0c0);
 	}
+	bp_line(&display, 9, legacy_row1, 0xff40e0ff);
+	bp_line(&display, 25, legacy_row2, 0xff40e0ff);
 	snprintf(row, sizeof(row), "watchdog_policy=%d AKS stage=%u status=0x%x refused=%u",
 	    sheng_watchdog_policy_status, native_keyevents_stage,
 	    (unsigned)native_keyevents_status, native_keyevents_refused_opens);
@@ -299,6 +361,12 @@ boot_progress_stage(const char *text)
 		return;
 	}
 	now = seconds();
+	if (now >= 120 && text &&
+	    ((text[0] == 's' && text[1] == 't' && text[2] == 'k' && text[3] == ':') ||
+	     (text[0] == 'k' && text[1] == 't' && text[2] == 'c' && text[3] == ':'))) {
+		release();
+		return;
+	}
 	bp_stage(&state, text, now);
 	if (!started) {
 		draw(now);
@@ -474,8 +542,11 @@ boot_progress_exit(int pid, const char *name, int status, unsigned ns, uint64_t 
 	if (!enabled) {
 		return;
 	}
-	snprintf(watch_text, sizeof(watch_text), "exit status=%d", status);
-	watch_record(pid, name, watch_text);
+	snprintf(watch_text, sizeof(watch_text), "exit st=%d r=%u/%llu",
+	    status, ns, (unsigned long long)code);
+	if (watch_name(name)) {
+		watch_record(pid, name, watch_text);
+	}
 	snprintf(row, sizeof(row), "exit pid=%d %.24s status=%d %uns code=%llu",
 	    pid, name ? name : "", status, ns, (unsigned long long)code);
 	boot_progress_stage(row);

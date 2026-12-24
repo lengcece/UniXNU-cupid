@@ -72,6 +72,24 @@ static IOService *pendingLegacyDisplay;
 static IOService *activeLegacyDisplay;
 static bool progress_yielded;
 
+extern "C" void
+native_legacy_status_rows(char *row1, char *row2, unsigned cap)
+{
+    if (!row1 || !row2 || cap == 0) {
+        return;
+    }
+    snprintf(row1, cap, "lg st=%u md=%d in=%u sf=%d/%u pr=%u st=%u dt=%u y=%u",
+             native_legacy_stage, native_legacy_meta_status, native_legacy_init_result,
+             native_legacy_surface_status, native_legacy_surface_found,
+             native_legacy_probe_match, native_legacy_start_result,
+             native_legacy_dt_attached, progress_yielded ? 1u : 0u);
+    snprintf(row2, cap, "lg cli=%u pid=%d pre=%u sw=%u/%u xf=%u/%d",
+             native_legacy_client_calls, native_legacy_client_pid,
+             native_legacy_prepare_calls, native_legacy_swap_validation_calls,
+             native_legacy_swap_validation_result, native_legacy_transfer_calls,
+             (int)native_legacy_transfer_status);
+}
+
 __attribute__((noinline)) static void
 native_legacy_display_checkpoint(void)
 {

@@ -306,6 +306,8 @@ __attribute__((weak)) uint32_t native_ufs_dpu_map(unsigned slot, const uint64_t 
 { (void)slot; (void)pages; (void)count; return 0; }
 __attribute__((weak)) volatile uint32_t native_ufs_dpu_state = 0;
 __attribute__((weak)) void boot_progress_display_yield(void) { }
+__attribute__((weak)) void native_legacy_status_rows(char *row1, char *row2, unsigned cap)
+{ (void)cap; if (row1) row1[0] = 0; if (row2) row2[0] = 0; }
 """)
 objects.append(compile_source(stubs_c, OUT / 'CupidLegacyDisplayStubs.o', c_recipe,
                               [f for f in common_flags if not f.startswith('-Wno-c99')]))

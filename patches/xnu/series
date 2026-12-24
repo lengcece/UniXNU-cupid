@@ -104,3 +104,8 @@ hw-pagesize-sysctl-sandbox.patch
 # offline-component-load-probes.patch already supply the late legacy display probe and the
 # offline component/client probes (including native_mobile_graphics_client_probe), so the
 # device copies are retained here only as reference and are not listed/applied.
+
+# cupid 0048: exec path watch diagnostics: use actual image basename (not inherited parent
+# p_name) for watch filtering, record every exec attempt/failure summary, and show 2-line
+# legacy display probe/status counters on BootProgress.
+0048-cupid-exec-path-diag.patch
