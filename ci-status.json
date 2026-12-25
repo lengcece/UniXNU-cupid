@@ -1,19 +1,6 @@
 {
-  "run_id": "51787903630",
+  "run_id": "51787897037",
   "conclusion": "failure",
-  "updated": "2026-12-25T13:04:56Z",
-  "artifacts": [
-    {
-      "name": "cupid-ios27-kernel-logs-touch",
-      "size": 8749,
-      "id": 17849383346,
-      "expired": false
-    },
-    {
-      "name": "cupid-data-seed-touch",
-      "size": 610420,
-      "id": 17848839592,
-      "expired": false
-    }
-  ]
+  "updated": "2026-12-25T13:09:06Z",
+  "artifacts": []
 }
