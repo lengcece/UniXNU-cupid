@@ -355,7 +355,7 @@ jobs:
             UniXNU/out/cupid/ios-27.0.1-24A446/cupid_ios27/tree/.cache/fakeroot
           key: cupid-xnu-v5-${{ matrix.variant }}-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/profiles/**','device/scripts/**','device/feeds.toml','device/variants/**') }}-${{ steps.data-bind.outputs.uuid }}-${{ steps.unixnu-rev.outputs.rev }}-${{ github.sha }}
           restore-keys: |
-            cupid-xnu-v5-${{ matrix.variant }}-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/profiles/**','device/scripts/**','device/feeds.toml','device/variants/**') }}-${{ steps.data-bind.outputs.uuid }}-${{ steps.unixnu-rev.outputs.rev }}-
+            cupid-xnu-v5-${{ matrix.variant == 'touch' && 'nogpu' || matrix.variant }}-${{ steps.data-bind.outputs.uuid }}-${{ steps.unixnu-rev.outputs.rev }}-
 
       - name: Install the XnuPrelink reviewed symbols
         working-directory: UniXNU
@@ -559,7 +559,7 @@ jobs:
           path: UniXNU/out/cupid/ios-27.0.1-24A446/cupid_ios27/package
           key: cupid-pkg-v2-${{ matrix.variant }}-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/scripts/**','device/profiles/**','device/variants/**') }}-${{ steps.unixnu-rev.outputs.rev }}-${{ github.sha }}
           restore-keys: |
-            cupid-pkg-v2-${{ matrix.variant }}-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/scripts/**','device/profiles/**','device/variants/**') }}-${{ steps.unixnu-rev.outputs.rev }}-
+            cupid-pkg-v2-${{ matrix.variant == 'touch' && 'nogpu' || matrix.variant }}-${{ steps.unixnu-rev.outputs.rev }}-
 
       - name: Build the package
         id: package
@@ -582,7 +582,7 @@ jobs:
           path: uefi-sheng/Build
           key: cupid-fw-v2-${{ matrix.variant }}-${{ hashFiles('device/firmware/**','device/package/**','device/board.toml','device/scripts/**','device/variants/**') }}-${{ steps.uefi-rev.outputs.rev }}-${{ github.sha }}
           restore-keys: |
-            cupid-fw-v2-${{ matrix.variant }}-${{ hashFiles('device/firmware/**','device/package/**','device/board.toml','device/scripts/**','device/variants/**') }}-${{ steps.uefi-rev.outputs.rev }}-
+            cupid-fw-v2-${{ matrix.variant == 'touch' && 'nogpu' || matrix.variant }}-${{ steps.uefi-rev.outputs.rev }}-
 
       - name: Build the firmware
         id: firmware
