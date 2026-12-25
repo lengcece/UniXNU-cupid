@@ -70,7 +70,7 @@ static void say(const char *fmt, ...) {
     fprintf(stderr, "cupid-touchd: "); vfprintf(stderr, fmt, ap);
     fprintf(stderr, "\n"); fflush(stderr); va_end(ap);
 }
- number(int value) { return CFNumberCreate(NULL, kCFNumberIntType, &value); }
+static CFNumberRef number(int value) { return CFNumberCreate(NULL, kCFNumberIntType, &value); }
 
 struct service { CFMutableDictionaryRef properties; bool opened; };
 
