@@ -1,17 +1,11 @@
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index baf37f4..c2aa87b 100644
+index c05cf9d..fb56080 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -2080,13 +2080,40 @@ grade:
- 
- 	/*
- 	 * Actually load the image file we previously decided to load.
-+	 *
-+	 * cupid: p_name still belongs to the caller (usually launchd) while
-+	 * load_machfile runs, and set_proc_name stores the full path. Use the
-+	 * basename of the image path for the watch filter and for the summary so
-+	 * launchd's children do not masquerade as launchd.
- 	 */
+@@ -2095,12 +2095,22 @@ grade:
+ 			boot_progress_stage(bp);
+ 		}
+ 	}
 -	if (cupid_watch_name(p->p_name)) {
 -		boot_progress_process_stage(proc_getpid(p),p->p_name,"exec load_machfile enter");
 -	}
@@ -19,37 +13,25 @@ index baf37f4..c2aa87b 100644
 -	if (lret != LOAD_SUCCESS || cupid_watch_name(p->p_name)) {
 -		boot_progress_process_stage(proc_getpid(p),p->p_name,"exec load_machfile returned");
 +	{
-+		static unsigned int cupid_first_child_seen;
 +		const char *bp_path = (imgp->ip_ndp && imgp->ip_ndp->ni_cnd.cn_nameptr) ?
 +		    imgp->ip_ndp->ni_cnd.cn_nameptr : NULL;
 +		const char *bp_name = bp_path ? cupid_path_basename(bp_path) :
 +		    ((p->p_name && p->p_name[0]) ? cupid_path_basename(p->p_name) : "(exec)");
-+		char bp[96];
++		char bp_text[56];
 +
-+		if (p == initproc) {
-+			snprintf(bp, sizeof(bp), "initproc exec enter pid=%d", proc_getpid(p));
-+			boot_progress_stage(bp);
-+		} else if (!cupid_first_child_seen && proc_getpid(p) > 1) {
-+			cupid_first_child_seen = 1;
-+			snprintf(bp, sizeof(bp), "first child=%.24s pid=%d",
-+			    bp_name, proc_getpid(p));
-+			boot_progress_stage(bp);
-+		}
 +		if (cupid_watch_name(bp_name)) {
 +			boot_progress_process_stage(proc_getpid(p), bp_name, "exec load_machfile enter");
 +		}
 +		lret = load_machfile(imgp, mach_header, thread, &map, &load_result);
 +		boot_progress_exec_note(proc_getpid(p), bp_name, (int)lret);
 +		if (lret != LOAD_SUCCESS || cupid_watch_name(bp_name)) {
-+			char bp_text[56];
-+
 +			snprintf(bp_text, sizeof(bp_text), "exec load_machfile ret=%d", (int)lret);
 +			boot_progress_process_stage(proc_getpid(p), bp_name, bp_text);
 +		}
  	}
  	if (lret != LOAD_SUCCESS) {
  		error = load_return_to_errno(lret);
-@@ -9889,17 +9916,21 @@ done:
+@@ -9903,17 +9913,21 @@ done:
  		 * state.
  		 */
  
@@ -106,7 +88,7 @@ index c0a68f5..fbd08d8 100644
  
  	if (p == initproc) {
 diff --git a/osfmk/kern/boot_progress.h b/osfmk/kern/boot_progress.h
-index c6e9abc..d6155de 100644
+index ff4d591..3d28fb4 100644
 --- a/osfmk/kern/boot_progress.h
 +++ b/osfmk/kern/boot_progress.h
 @@ -2,6 +2,22 @@
@@ -132,7 +114,7 @@ index c6e9abc..d6155de 100644
  static inline int
  cupid_watch_prefix(const char *s, const char *p)
  {
-@@ -46,6 +62,7 @@ void boot_progress_critical_exit(int, char *, unsigned long);
+@@ -52,6 +68,7 @@ void boot_progress_critical_exit(int, char *, unsigned long);
  void boot_progress_process_stage(int, const char *, const char *);
  void boot_progress_exit(int, const char *, int, unsigned, uint64_t);
  void boot_progress_halt_diag(const char *, unsigned int, unsigned long, unsigned long, unsigned long);
@@ -140,7 +122,7 @@ index c6e9abc..d6155de 100644
  #else
  #define boot_progress_init() ((void)0)
  #define boot_progress_start() ((void)0)
-@@ -61,5 +78,6 @@ static inline void boot_progress_putc(char c) { (void)c; }
+@@ -67,5 +84,6 @@ static inline void boot_progress_putc(char c) { (void)c; }
  #define boot_progress_process_stage(...) ((void)0)
  #define boot_progress_exit(...) ((void)0)
  #define boot_progress_halt_diag(...) ((void)0)
