@@ -23,7 +23,7 @@
  
 --- /dev/null
 +++ b/bsd/dev/cupid_fts.c
-@@ -0,0 +1,1160 @@
+@@ -0,0 +1,1162 @@
 +/* ST FingerTip (ST FTS "l3", fw st_fts_l3.ftb) SPI touch of the Xiaomi 12 (cupid, SM8450).
 + * Board plumbing from zizhan's pong_fts.c (UniXNU-zizhan, BSD-2-Clause-Patent, itself derived from
 + * Pong's goodix driver / HackiOS redwood_goodix.c, APSL 2.0). cupid wires the panel to the same
@@ -1015,6 +1015,9 @@
 +static void
 +touch_thread(__unused void *parameter, __unused wait_result_t result)
 +{
++	/* Publish /dev/cupid-touch even if the SPI controller or panel does not answer, so the
++	 * synthetic touch path and HID bridge remain testable. */
++	if (!cupid_touch_device_ready()) { thread_terminate(current_thread()); return; }
 +	tlmm = ml_io_map(TLMM_PHYS, TLMM_SIZE); gcc = ml_io_map(GCC_PHYS, GCC_SIZE);
 +	se = ml_io_map(SE_PHYS, SE_SIZE); rsc = ml_io_map(RSC_PHYS, RSC_SIZE);
 +	cmd_db = ml_io_map_wcomb(CMD_DB_PHYS, CMD_DB_SIZE);
@@ -1031,7 +1034,6 @@
 +		printf("zizhan touch: cannot enable scanning; SKIP\n");
 +		thread_terminate(current_thread()); return;
 +	}
-+	if (!cupid_touch_device_ready()) { thread_terminate(current_thread()); return; }
 +	printf("zizhan touch: FST2 ready, SPI 0x%llx GPIO reset=%u irq=%u, axes %ux%u, flip %u\n",
 +	    se_phys, PIN_RESET, PIN_INT, max_x, max_y, flip);
 +	unsigned idle = 0, minute = 0;
