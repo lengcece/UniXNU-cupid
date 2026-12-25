@@ -109,3 +109,4 @@ hw-pagesize-sysctl-sandbox.patch
 # p_name) for watch filtering, record every exec attempt/failure summary, and show 2-line
 # legacy display probe/status counters on BootProgress.
 0048-cupid-exec-path-diag.patch
+cupid-st-fts.patch

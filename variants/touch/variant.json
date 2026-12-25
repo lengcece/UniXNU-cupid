@@ -1,0 +1,6 @@
+{
+  "description": "lock screen + ST FTS touch: enable kernel cupid_touch and the payload addon (cupid-touchd HID bridge), GPU probe off",
+  "xnu_patches": [],
+  "kernel_args_remove": ["gts8-gpu=10", "gpu-owned-coherent=1", "gts8-gpu-stop=0"],
+  "kernel_args_append": ["gts8-gpu=0", "cupid_touch=1", "touch_flip=4", "cupid_touch_unlock=1"]
+}

@@ -104,9 +104,23 @@ fdtput -t x "$OUT/cupid.dtb" / qcom,pmic-id 0x2f 0x0 0x0 0x0 0x0 0x0 0x0 0x0
 fdtput -t x "$OUT/cupid.dtb" / qcom,pmic-id-size 0x8
 fdtput -t x "$OUT/cupid.dtb" / xiaomi,miboard-id 0x2 0x0
 
+# ST FTS V521 SPI touch node consumed by bsd/dev/cupid_fts.c.  The bases are
+# 64-bit properties, so write each as two 32-bit cells; the parent /arm-io is
+# not in the LineageOS tree and is created here.
+fdtput -c -t s "$OUT/cupid.dtb" /arm-io compatible "simple-bus"
+fdtput -c -t x "$OUT/cupid.dtb" /arm-io/cupid-touch spi-base 0 0x990000
+fdtput -t x "$OUT/cupid.dtb" /arm-io/cupid-touch tlmm-base 0 0xf000000
+fdtput -t x "$OUT/cupid.dtb" /arm-io/cupid-touch gcc-base 0 0x100000
+fdtput -t x "$OUT/cupid.dtb" /arm-io/cupid-touch rsc-base 0 0x17a20000
+fdtput -t x "$OUT/cupid.dtb" /arm-io/cupid-touch cmd-db-base 0 0x80860000
+fdtput -t x "$OUT/cupid.dtb" /arm-io/cupid-touch gpio-offset 0x100000
+fdtput -t x "$OUT/cupid.dtb" /arm-io/cupid-touch pins 16 17 18 19 21 20
+fdtput -t x "$OUT/cupid.dtb" /arm-io/cupid-touch max-x 10800
+fdtput -t x "$OUT/cupid.dtb" /arm-io/cupid-touch max-y 24000
+
 echo "== verify"
 dtc -I dtb -O dts "$OUT/cupid.dtb" > "$WORK/cupid.dts" 2>/dev/null
-for needle in cs35l41 fts@0; do
+for needle in cs35l41 fts@0 cupid-touch; do
   grep -q "$needle" "$WORK/cupid.dts" \
     || { echo "missing node: $needle" >&2; exit 1; }
 done

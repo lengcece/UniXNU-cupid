@@ -23,7 +23,7 @@
  
 --- /dev/null
 +++ b/bsd/dev/cupid_fts.c
-@@ -0,0 +1,1130 @@
+@@ -0,0 +1,1160 @@
 +/* ST FingerTip (ST FTS "l3", fw st_fts_l3.ftb) SPI touch of the Xiaomi 12 (cupid, SM8450).
 + * Board plumbing from zizhan's pong_fts.c (UniXNU-zizhan, BSD-2-Clause-Patent, itself derived from
 + * Pong's goodix driver / HackiOS redwood_goodix.c, APSL 2.0). cupid wires the panel to the same
@@ -1138,12 +1138,42 @@
 +	}
 +}
 +
++/* boot-arg cupid_touch_unlock=1: after SpringBoard appears, swipe up from the bottom edge
++ * a few times. A deterministic HID path check (and fallback) for the lock screen. */
++static void
++unlock_thread(__unused void *parameter, __unused wait_result_t result)
++{
++	bool found = false;
++	const uint32_t id = FTS_MAX_TOUCHES - 2, x = 32768, from = 65000, to = 30000, steps = 24;
++	for (unsigned waited = 0; !found && waited < 900; waited++) {
++		sleep_ms(1000);
++		proc_iterate(PROC_ALLPROCLIST, synth_find_springboard, &found, NULL, NULL);
++	}
++	if (!found) { printf("cupid touch: unlock swipe SKIP (no SpringBoard)\n"); thread_terminate(current_thread()); return; }
++	sleep_ms(8000);
++	for (unsigned n = 0; n < 12; n++) {
++		printf("cupid touch: synthetic unlock swipe %u\n", n + 1);
++		cupid_touch_activity++;
++		touch_post(PONG_TOUCH_DOWN, id, x, from);
++		for (uint32_t i = 1; i <= steps; i++) {
++			sleep_ms(10);
++			cupid_touch_activity++;
++			touch_post(PONG_TOUCH_MOVE, id, x, from - (from - to) * i / steps);
++		}
++		touch_post(PONG_TOUCH_UP, id, x, to);
++		sleep_ms(3000);
++	}
++	thread_terminate(current_thread());
++}
++
 +void
 +cupid_fts_init(void)
 +{
 +	uint32_t enabled = 0; thread_t thread;
 +	if (!PE_parse_boot_argn("cupid_touch", &enabled, sizeof(enabled)) || !enabled) return;
 +	if (!configuration()) { return; }       /* not the zizhan FST2 node: Pong's Goodix driver owns it */
++	{ uint32_t unlock = 0; if (PE_parse_boot_argn("cupid_touch_unlock", &unlock, sizeof(unlock)) && unlock &&
++	    kernel_thread_start(unlock_thread, NULL, &thread) == KERN_SUCCESS) thread_deallocate(thread); }
 +	PE_parse_boot_argn("touch_flip", &flip, sizeof(flip));
 +	PE_parse_boot_argn("touch_lat", &touch_lat, sizeof(touch_lat));
 +	if (kernel_thread_start(touch_thread, NULL, &thread) == KERN_SUCCESS) thread_deallocate(thread);

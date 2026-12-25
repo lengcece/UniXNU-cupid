@@ -623,12 +623,23 @@ jobs:
           print(f'cupid trust bundle: {len(bundle)} bytes')
           PY
 
+      - name: Build the touch addon
+        id: touchaddon
+        if: matrix.variant == 'touch'
+        working-directory: device
+        run: bash scripts/build-touch-addon.sh build/cupid-touch-addon.bin
+
       - name: Build the payload
         id: payload
         working-directory: UniXNU
         env:
           UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
-        run: ./unixnu build payload -D ../device --uefi ../uefi-sheng --unique-chip-id "$UNIXNU_UNIQUE_CHIP_ID" --trust-cache build/cupid-trust.bundle --data-ramdisk build/cupid-data.dbr
+        run: |
+          ADDON=""
+          if [ "${{ matrix.variant }}" = "touch" ]; then
+            ADDON="--gpu-addon ../device/build/cupid-touch-addon.bin"
+          fi
+          ./unixnu build payload -D ../device --uefi ../uefi-sheng --unique-chip-id "$UNIXNU_UNIQUE_CHIP_ID" --trust-cache build/cupid-trust.bundle --data-ramdisk build/cupid-data.dbr $ADDON
 
       - name: Build the boot image
         id: bootimg
