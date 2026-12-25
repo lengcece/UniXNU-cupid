@@ -107,8 +107,9 @@ fdtput -t x "$OUT/cupid.dtb" / xiaomi,miboard-id 0x2 0x0
 # ST FTS V521 SPI touch node consumed by bsd/dev/cupid_fts.c.  The bases are
 # 64-bit properties, so write each as two 32-bit cells; the parent /arm-io is
 # not in the LineageOS tree and is created here.
-fdtput -c -t s "$OUT/cupid.dtb" /arm-io compatible "simple-bus"
-fdtput -c -t x "$OUT/cupid.dtb" /arm-io/cupid-touch spi-base 0 0x990000
+fdtput -c "$OUT/cupid.dtb" /arm-io /arm-io/cupid-touch
+fdtput -t s "$OUT/cupid.dtb" /arm-io compatible "simple-bus"
+fdtput -t x "$OUT/cupid.dtb" /arm-io/cupid-touch spi-base 0 0x990000
 fdtput -t x "$OUT/cupid.dtb" /arm-io/cupid-touch tlmm-base 0 0xf000000
 fdtput -t x "$OUT/cupid.dtb" /arm-io/cupid-touch gcc-base 0 0x100000
 fdtput -t x "$OUT/cupid.dtb" /arm-io/cupid-touch rsc-base 0 0x17a20000
