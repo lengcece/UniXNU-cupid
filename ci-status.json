@@ -1,37 +1,6 @@
 {
-  "run_id": "51825750501",
-  "conclusion": "failure",
-  "updated": "2026-12-25T18:22:06Z",
-  "artifacts": [
-    {
-      "name": "cupid-ios27-kernel-logs-touch",
-      "size": 361395,
-      "id": 17865262505,
-      "expired": false
-    },
-    {
-      "name": "cupid-data-seed-touch",
-      "size": 610420,
-      "id": 17864828097,
-      "expired": false
-    },
-    {
-      "name": "cupid-bootimg-macos-26-touch",
-      "size": 57946445,
-      "id": 17864824248,
-      "expired": false
-    },
-    {
-      "name": "cupid-kernel-diag-touch",
-      "size": 1168,
-      "id": 17864417791,
-      "expired": false
-    },
-    {
-      "name": "cupid-native-symbols-touch",
-      "size": 14036442,
-      "id": 17864367871,
-      "expired": false
-    }
-  ]
+  "run_id": "51828486416",
+  "conclusion": "cancelled",
+  "updated": "2026-12-25T18:25:51Z",
+  "artifacts": []
 }
