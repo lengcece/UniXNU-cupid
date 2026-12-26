@@ -110,3 +110,6 @@ hw-pagesize-sysctl-sandbox.patch
 # legacy display probe/status counters on BootProgress.
 0048-cupid-exec-path-diag.patch
 cupid-st-fts.patch
+
+# cupid 0049: backboardd DYLD_INSERT_LIBRARIES touch dylib injection + cs_library_val_enable boot arg.
+0049-cupid-touch-inject.patch

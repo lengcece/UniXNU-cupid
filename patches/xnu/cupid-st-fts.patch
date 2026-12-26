@@ -23,7 +23,7 @@
  
 --- /dev/null
 +++ b/bsd/dev/cupid_fts.c
-@@ -0,0 +1,1162 @@
+@@ -0,0 +1,1168 @@
 +/* ST FingerTip (ST FTS "l3", fw st_fts_l3.ftb) SPI touch of the Xiaomi 12 (cupid, SM8450).
 + * Board plumbing from zizhan's pong_fts.c (UniXNU-zizhan, BSD-2-Clause-Patent, itself derived from
 + * Pong's goodix driver / HackiOS redwood_goodix.c, APSL 2.0). cupid wires the panel to the same
@@ -1017,23 +1017,28 @@
 +{
 +	/* Publish /dev/cupid-touch even if the SPI controller or panel does not answer, so the
 +	 * synthetic touch path and HID bridge remain testable. */
-+	if (!cupid_touch_device_ready()) { thread_terminate(current_thread()); return; }
++	if (!cupid_touch_device_ready()) { cupid_touch_fts_state=-1; thread_terminate(current_thread()); return; }
 +	tlmm = ml_io_map(TLMM_PHYS, TLMM_SIZE); gcc = ml_io_map(GCC_PHYS, GCC_SIZE);
 +	se = ml_io_map(SE_PHYS, SE_SIZE); rsc = ml_io_map(RSC_PHYS, RSC_SIZE);
 +	cmd_db = ml_io_map_wcomb(CMD_DB_PHYS, CMD_DB_SIZE);
++	cupid_touch_fts_state=1;
 +	if (!tlmm || !gcc || !se || !rsc || !cmd_db || !bring_up()) {
++		cupid_touch_fts_state=2;
 +		printf("zizhan touch: FST2 initialization failed; normal UI boot continues\n");
 +		thread_terminate(current_thread()); return;
 +	}
 +	/* Android may have left it hibernating: reset, wait for ready, then the one command that starts reporting. */
 +	if (!fts_system_reset()) {
++		cupid_touch_fts_state=3;
 +		thread_terminate(current_thread()); return;
 +	}
 +	fts_sys_info();
 +	if (!fts_scan_on()) {
++		cupid_touch_fts_state=4;
 +		printf("zizhan touch: cannot enable scanning; SKIP\n");
 +		thread_terminate(current_thread()); return;
 +	}
++	cupid_touch_fts_state=5;
 +	printf("zizhan touch: FST2 ready, SPI 0x%llx GPIO reset=%u irq=%u, axes %ux%u, flip %u\n",
 +	    se_phys, PIN_RESET, PIN_INT, max_x, max_y, flip);
 +	unsigned idle = 0, minute = 0;
@@ -1163,6 +1168,7 @@
 +			touch_post(PONG_TOUCH_MOVE, id, x, from - (from - to) * i / steps);
 +		}
 +		touch_post(PONG_TOUCH_UP, id, x, to);
++		__atomic_add_fetch(&cupid_touch_unlock_swipes,1,__ATOMIC_RELAXED);
 +		sleep_ms(3000);
 +	}
 +	thread_terminate(current_thread());
@@ -1188,7 +1194,7 @@
 +
 --- /dev/null
 +++ b/bsd/dev/cupid_input.c
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,123 @@
 +/* Blocking touch queue, adapted from the earlier redwood_input.c (APSL 2.0).
 + * Real Goodix and PMIC producers have separate queues and prerequisite gates. */
 +#include <pexpert/arm64/board_config.h>
@@ -1215,6 +1221,9 @@
 +};
 +static struct input_queue queues[2];
 +static int input_major=-1;
++/* BootProgress diagnostics (read by package/BootProgressCupid.c) and touchd lifecycle from write(). */
++volatile int cupid_touch_opened, cupid_touchd_stage = -1, cupid_touch_fts_state;
++volatile unsigned cupid_touch_posts, cupid_touch_reads, cupid_touch_drops, cupid_touch_unlock_swipes;
 +
 +void
 +cupid_touch_post(uint32_t type,uint32_t finger,uint32_t x,uint32_t y)
@@ -1223,7 +1232,8 @@
 +        finger>=(type>=CUPID_BUTTON_DOWN?3u:10u)) return;
 +    struct input_queue *q=&queues[type>=CUPID_BUTTON_DOWN];
 +    lck_mtx_lock(&touch_lock);
-+    if (q->tail-q->head==QUEUE_SIZE) q->head++;
++    __atomic_add_fetch(&cupid_touch_posts,1,__ATOMIC_RELAXED);
++    if (q->tail-q->head==QUEUE_SIZE) {q->head++;__atomic_add_fetch(&cupid_touch_drops,1,__ATOMIC_RELAXED);}
 +    q->samples[q->tail++%QUEUE_SIZE]=(struct cupid_touch){mach_absolute_time(),type,finger,
 +        x>65535?65535:x,y>65535?65535:y};
 +    lck_mtx_unlock(&touch_lock);
@@ -1233,12 +1243,11 @@
 +static int
 +touch_open(dev_t dev,int flags,__unused int kind,__unused struct proc *p)
 +{
-+    if (flags&FWRITE) return EACCES;
 +    if (minor(dev)>1) return ENXIO;
 +    struct input_queue *q=&queues[minor(dev)];
 +    lck_mtx_lock(&touch_lock);
 +    int error=q->opened?EBUSY:0;
-+    if (!error) {q->opened=true;q->head=q->tail;}
++    if (!error) {q->opened=true;q->head=q->tail;if (minor(dev)==0) cupid_touch_opened=1;}
 +    lck_mtx_unlock(&touch_lock);
 +    return error;
 +}
@@ -1247,7 +1256,7 @@
 +touch_close(dev_t dev,__unused int flags,__unused int kind,__unused struct proc *p)
 +{
 +    if (minor(dev)>1) return ENXIO;
-+    lck_mtx_lock(&touch_lock);queues[minor(dev)].opened=false;lck_mtx_unlock(&touch_lock);return 0;
++    lck_mtx_lock(&touch_lock);queues[minor(dev)].opened=false;if (minor(dev)==0) cupid_touch_opened=0;lck_mtx_unlock(&touch_lock);return 0;
 +}
 +
 +static int
@@ -1265,14 +1274,28 @@
 +    }
 +    if (!error) {
 +        struct cupid_touch sample=q->samples[q->head++%QUEUE_SIZE];
++        __atomic_add_fetch(&cupid_touch_reads,1,__ATOMIC_RELAXED);
 +        lck_mtx_unlock(&touch_lock);
 +        return uiomove((caddr_t)&sample,sizeof(sample),uio);
 +    }
 +    lck_mtx_unlock(&touch_lock);return error;
 +}
 +
++/* Touch bridge lifecycle: the injected userspace dylib writes one int stage after opening
++ * /dev/cupid-touch O_RDWR; this is diagnostic only and never gates the read stream. */
++static int
++touch_write(dev_t dev,struct uio *uio,__unused int flags)
++{
++    if (minor(dev)>1) return ENXIO;
++    int stage=0;
++    if (uio_resid(uio)<(user_ssize_t)sizeof(stage)) return EINVAL;
++    int error=uiomove((caddr_t)&stage,sizeof(stage),uio);
++    if (!error) cupid_touchd_stage=stage;
++    return error;
++}
++
 +static const struct cdevsw touch_cdevsw={
-+    .d_open=touch_open,.d_close=touch_close,.d_read=touch_read,.d_write=eno_rdwrt,
++    .d_open=touch_open,.d_close=touch_close,.d_read=touch_read,.d_write=touch_write,
 +    .d_ioctl=eno_ioctl,.d_stop=eno_stop,.d_reset=eno_reset,.d_select=eno_select,
 +    .d_mmap=eno_mmap,.d_strategy=eno_strat,.d_type=0,
 +};
@@ -1285,7 +1308,7 @@
 +    if (queues[kind].ready) {result=true;goto out;}
 +    if (input_major<0) input_major=cdevsw_add(-1,&touch_cdevsw);
 +    if (input_major<0) goto out;
-+    if (devfs_make_node(makedev(input_major,kind),DEVFS_CHAR,UID_ROOT,GID_WHEEL,0444,"%s",name)) {
++    if (devfs_make_node(makedev(input_major,kind),DEVFS_CHAR,UID_ROOT,GID_WHEEL,0666,"%s",name)) {
 +        queues[kind].ready=true;result=true;
 +    }
 +out:
@@ -1297,7 +1320,7 @@
 +
 --- /dev/null
 +++ b/bsd/sys/cupid_input.h
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,26 @@
 +/* Cupid touch / button records. Adapted from zizhan's pong_input.h (UniXNU-zizhan, BSD-2-Clause-Patent). */
 +#ifndef _SYS_CUPID_INPUT_H_
 +#define _SYS_CUPID_INPUT_H_
@@ -1315,6 +1338,8 @@
 +    uint32_t type, finger, x, y;
 +};
 +#ifdef KERNEL
++extern volatile int cupid_touch_opened, cupid_touchd_stage, cupid_touch_fts_state;
++extern volatile unsigned cupid_touch_posts, cupid_touch_reads, cupid_touch_drops, cupid_touch_unlock_swipes;
 +void cupid_touch_post(uint32_t, uint32_t, uint32_t, uint32_t);
 +bool cupid_touch_device_ready(void);
 +bool cupid_buttons_device_ready(void);

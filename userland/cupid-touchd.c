@@ -1,7 +1,14 @@
 /* cupid-touchd: /dev/cupid-touch -> IOHID virtual touch screen.
- * Minimal standalone form of zizhan's touch.c (BSD-2-Clause-Patent, qiumochen/UniXNU-zizhan).
+ * Minimal form of zizhan's touch.c (BSD-2-Clause-Patent, qiumochen/UniXNU-zizhan).
  * Reads 24-byte struct cupid_touch samples from the kernel ST FTS driver and publishes them as a
- * built-in display-integrated digitizer service through IOHIDEventSystemClient. */
+ * built-in display-integrated digitizer service through IOHIDEventSystemClient.
+ *
+ * Built as an injected dylib (CUPID_TOUCH_DYLIB): the kernel appends
+ * DYLD_INSERT_LIBRARIES=/private/var/ngpu/lib/libtouch.dylib to backboardd's environment, because
+ * iOS 27 launchd ignores extra LaunchDaemons plists (the service cache is authoritative) and
+ * zizhan proved virtual-HID creation works inside backboardd. The old standalone main() is kept
+ * for local builds. Each lifecycle stage is written to /dev/cupid-touch so the kernel BootProgress
+ * row shows how far the userspace bridge got (stage values are documented in wait_for_service()). */
 #include <CoreFoundation/CoreFoundation.h>
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>
@@ -63,12 +70,25 @@ static void (*pSetInteger)(IOHIDEventRef, uint32_t, CFIndex);
 struct cupid_touch { uint64_t time; uint32_t type, finger, x, y; };
 
 static struct { bool touching, edge; double x, y; } fingers[MAX_FINGERS];
+static int g_fd = -1;
+static bool g_dispatched, g_dispatch_refused;
 
 static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void say(const char *fmt, ...) {
     va_list ap; va_start(ap, fmt);
     fprintf(stderr, "cupid-touchd: "); vfprintf(stderr, fmt, ap);
     fprintf(stderr, "\n"); fflush(stderr); va_end(ap);
+}
+/* Lifecycle stage visible on the kernel BootProgress touch row:
+ * 1 device opened, 2 event-system client created, 3 virtual service returned,
+ * 4 virtual service opened by event server, 5 first sample read, 6 first dispatch accepted;
+ * -1 IOHID symbol missing, -2 client creation stuck, -3 service never opened, -4 read failed,
+ * -5 dispatch refused. Values 100+ are progress only. */
+static void stage(int value) {
+    if (g_fd >= 0) {
+        ssize_t ignored = write(g_fd, &value, sizeof(value));
+        (void)ignored;
+    }
 }
 static CFNumberRef number(int value) { return CFNumberCreate(NULL, kCFNumberIntType, &value); }
 
@@ -131,12 +151,16 @@ static IOHIDServiceClientRef make_service_once(IOHIDEventSystemClientRef client)
     CFRelease(pair); CFRelease(pairs); CFRelease(name); CFRelease(page); CFRelease(usage); CFRelease(zero);
     IOHIDServiceClientRef service = pCreateService(client, props, &callbacks, NULL, made);
     if (!service) { free(made); return NULL; }
+    stage(3);
     for (int i = 0; i < 50 && !__atomic_load_n(&made->opened, __ATOMIC_ACQUIRE); i++) usleep(100000);
     if (!__atomic_load_n(&made->opened, __ATOMIC_ACQUIRE)) {
+        stage(-3);
+        say("virtual digitizer not opened by event server; retrying");
         pRemoveService(service);
         CFRelease(service);
         return NULL;
     }
+    stage(4);
     return service;
 }
 
@@ -172,8 +196,11 @@ static void send_touch(IOHIDServiceClientRef screen, const struct cupid_touch *t
         CFRelease(finger);
     }
     if (!pDispatch(screen, hand)) {
-        static unsigned failures;
-        if (failures++ < 5) say("digitizer dispatch refused");
+        if (!g_dispatch_refused) { stage(-5); say("digitizer dispatch refused"); }
+        g_dispatch_refused = true;
+    } else if (!g_dispatched) {
+        g_dispatched = true;
+        stage(6);
     }
     CFRelease(hand);
 }
@@ -185,42 +212,54 @@ static void release_contacts(IOHIDServiceClientRef screen, uint64_t now) {
     }
 }
 
+/* Create and keep re-making the digitizer on one event-system client until the event server
+ * opens it. Unlike the first standalone version this keeps a fresh service in place and waits
+ * while backboardd finishes bring-up; the stage writes expose where it is stuck. */
 static IOHIDServiceClientRef wait_for_service(void) {
-    IOHIDEventSystemClientRef client = NULL;
-    IOHIDServiceClientRef screen = NULL;
-    unsigned attempt = 0;
+    static IOHIDEventSystemClientRef tried_clients[8];
+    unsigned tried = 0;
+    unsigned round = 0;
     const int types[] = { HID_CLIENT_SIMPLE, HID_CLIENT_RATE_CONTROLLED };
-    while (!screen) {
-        int type = types[attempt++ & 1];
-        client = pCreateWithType(NULL, type, NULL);
-        if (!client) { usleep(500000); continue; }
-        dispatch_queue_t q = dispatch_queue_create("cupid.touch.hid", NULL);
-        if (!q) { CFRelease(client); usleep(500000); continue; }
-        pSchedule(client, q);
-        dispatch_release(q);
-        IOHIDServiceClientRef made = make_service_once(client);
-        if (!made) { CFRelease(client); usleep(500000); continue; }
-        /* wait for the event server to open it; if not opened, the next client retries */
-        usleep(200000);
-        if (attempt <= 20 || (attempt % 100) == 0) say("service attempt %u", attempt);
-        screen = made;
+    for (;;) {
+        for (unsigned ti = 0; ti < 2; ti++) {
+            IOHIDEventSystemClientRef client = pCreateWithType(NULL, types[ti], NULL);
+            if (!client) { stage(-2); usleep(500000); continue; }
+            stage(2);
+            dispatch_queue_t q = dispatch_queue_create("cupid.touch.hid", NULL);
+            if (!q) { CFRelease(client); usleep(500000); continue; }
+            pSchedule(client, q);
+            /* Keep client and queue alive for the life of the service. */
+            if (tried < sizeof(tried_clients) / sizeof(tried_clients[0])) tried_clients[tried++] = client;
+            for (unsigned attempt = 1; attempt <= 12; attempt++) {
+                IOHIDServiceClientRef service = make_service_once(client);
+                if (service) {
+                    if (round++ > 0) say("virtual digitizer opened after %u rounds", round);
+                    return service;
+                }
+                usleep(500000);
+            }
+            CFRelease(client);
+        }
+        round++;
     }
-    return screen;
 }
 
 static void *touch_thread(void *unused) {
     (void)unused;
     int fd = -1;
-    for (unsigned i = 0; i < 300 && fd < 0; i++) { fd = open("/dev/cupid-touch", O_RDONLY); if (fd < 0) usleep(200000); }
+    for (unsigned i = 0; i < 600 && fd < 0; i++) { fd = open("/dev/cupid-touch", O_RDWR); if (fd < 0) usleep(200000); }
     if (fd < 0) { say("open /dev/cupid-touch failed: %s", strerror(errno)); return NULL; }
+    g_fd = fd;
+    stage(1);
     say("opened /dev/cupid-touch");
     IOHIDServiceClientRef screen = wait_for_service();
     say("virtual digitizer created");
     struct cupid_touch sample; ssize_t n; unsigned count = 0;
     for (;;) {
         n = read(fd, &sample, sizeof(sample));
-        if (n < 0) { if (errno == EINTR) continue; say("read failed: %s", strerror(errno)); break; }
+        if (n < 0) { if (errno == EINTR) continue; stage(-4); say("read failed: %s", strerror(errno)); break; }
         if (n != (ssize_t)sizeof(sample)) continue;
+        if (count == 0) stage(5);
         if (count++ < 12) say("sample type=%u f=%u xy=%u,%u", sample.type, sample.finger, sample.x, sample.y);
         if (sample.type >= TOUCH_DOWN && sample.type <= TOUCH_UP && sample.finger < MAX_FINGERS) send_touch(screen, &sample);
     }
@@ -228,7 +267,7 @@ static void *touch_thread(void *unused) {
     return NULL;
 }
 
-int main(void) {
+static void cupid_touch_start(void) {
     void *iokit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW | RTLD_GLOBAL);
     if (!iokit) say("IOKit dlopen: %s", dlerror());
     pCreateWithType = dlsym(RTLD_DEFAULT, "IOHIDEventSystemClientCreateWithType");
@@ -240,14 +279,24 @@ int main(void) {
     pCreateFinger = dlsym(RTLD_DEFAULT, "IOHIDEventCreateDigitizerFingerEvent");
     pAppend = dlsym(RTLD_DEFAULT, "IOHIDEventAppendEvent");
     pSetInteger = dlsym(RTLD_DEFAULT, "IOHIDEventSetIntegerValue");
-    if (!pCreateWithType || !pSchedule || !pCreateService || !pDispatch || !pCreateDigitizer || !pCreateFinger || !pAppend || !pSetInteger) {
+    if (!pCreateWithType || !pSchedule || !pCreateService || !pRemoveService || !pDispatch || !pCreateDigitizer || !pCreateFinger || !pAppend || !pSetInteger) {
         say("missing IOHID symbol (create=%p schedule=%p service=%p dispatch=%p digitizer=%p finger=%p append=%p set=%p)",
             pCreateWithType, pSchedule, pCreateService, pDispatch, pCreateDigitizer, pCreateFinger, pAppend, pSetInteger);
-        return 1;
+        int fd = open("/dev/cupid-touch", O_RDWR);
+        if (fd >= 0) { int value = -1; ssize_t ignored = write(fd, &value, sizeof(value)); (void)ignored; close(fd); }
+        return;
     }
     pthread_t th;
-    if (pthread_create(&th, NULL, touch_thread, NULL) != 0) { say("pthread_create failed"); return 1; }
+    if (pthread_create(&th, NULL, touch_thread, NULL) != 0) { say("pthread_create failed"); return; }
     pthread_detach(th);
+}
+
+#ifdef CUPID_TOUCH_DYLIB
+__attribute__((constructor)) static void cupid_touch_ctor(void) { cupid_touch_start(); }
+#else
+int main(void) {
+    cupid_touch_start();
     for (;;) pause();
     return 0;
 }
+#endif

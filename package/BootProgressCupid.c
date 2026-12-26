@@ -33,6 +33,9 @@ extern volatile uint32_t native_data_persist_gpt, native_data_persist_gpt_after,
 extern volatile uint32_t native_keyevents_stage;
 extern volatile int native_keyevents_status;
 extern volatile uint32_t native_keyevents_refused_opens;
+/* bsd/dev/cupid_fts.c + cupid_input.c (patches/xnu/cupid-st-fts.patch): touch bring-up diagnostics. */
+extern volatile int cupid_touch_opened, cupid_touchd_stage, cupid_touch_fts_state;
+extern volatile unsigned cupid_touch_posts, cupid_touch_reads, cupid_touch_drops, cupid_touch_unlock_swipes;
 /* Implemented in CupidLegacyDisplayProbe.cpp; weak no-op in generated display stubs. */
 extern void native_legacy_status_rows(char *row1, char *row2, unsigned cap);
 
@@ -162,6 +165,8 @@ boot_progress_exec_note(int pid, const char *name, int ret)
 	release();
 }
 
+static int touch_progress = -1;
+
 static void
 draw(unsigned now)
 {
@@ -212,9 +217,20 @@ draw(unsigned now)
 	    native_data_persist_state, native_data_persist_header,
 	    native_data_persist_gpt, native_data_persist_gpt_after, native_data_persist_present);
 	bp_line(&display, 29, row, 0xff00ffff);
-	snprintf(row, sizeof(row), "policy stage=%s err=%d",
-	    sheng_watchdog_policy_stage ? sheng_watchdog_policy_stage : "null", sheng_watchdog_policy_error);
-	bp_line(&display, 30, row, 0xff00ffff);
+	if (touch_progress < 0) {
+		uint32_t touch_value = 0;
+		touch_progress = PE_parse_boot_argn("cupid_touch", &touch_value, sizeof(touch_value)) && touch_value != 0;
+	}
+	if (touch_progress) {
+		snprintf(row, sizeof(row), "touch fts=%d open=%d rd=%u post=%u drop=%u sw=%u st=%d",
+		    cupid_touch_fts_state, cupid_touch_opened, cupid_touch_reads, cupid_touch_posts,
+		    cupid_touch_drops, cupid_touch_unlock_swipes, cupid_touchd_stage);
+		bp_line(&display, 30, row, 0xff00ff00);
+	} else {
+		snprintf(row, sizeof(row), "policy stage=%s err=%d",
+		    sheng_watchdog_policy_stage ? sheng_watchdog_policy_stage : "null", sheng_watchdog_policy_error);
+		bp_line(&display, 30, row, 0xff00ffff);
+	}
 	if (video_seen) {
 		snprintf(row, sizeof(row), "fb phys=%llx %ux%u rb=%u d=%u raw=%x disp=%u rot=%u",
 		    video_phys, video_w, video_h, video_rb, video_depth, video_rawdepth,

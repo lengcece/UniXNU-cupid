@@ -1,0 +1,65 @@
+--- a/config/MASTER
++++ b/config/MASTER
+@@ -339,7 +339,9 @@
+ 
+ # enforce library validation on all processes.
+ #
+-options		CONFIG_ENFORCE_LIBRARY_VALIDATION  # <config_library_validation>
++# cupid 0049: library validation option removed so cs_init() honours cs_library_val_enable=0 and
++# the touch dylib can be injected into backboardd with DYLD_INSERT_LIBRARIES.
++#options		CONFIG_ENFORCE_LIBRARY_VALIDATION  # <config_library_validation>
+ 
+ # support loading a second static trust cache
+ #
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -6697,6 +6697,27 @@
+ }
+ 
+ 
++/* cupid 0049: run the touch HID bridge inside backboardd.
++ * iOS 27 launchd loads its job catalog from the sealed service cache and ignores a file-only
++ * LaunchDaemons plist supplied by the addon union; injecting the signed dylib into backboardd
++ * gives it the same IOHID virtual-service context zizhan's touch.c proved. Only this one process
++ * gets the environment entry, and only with boot-arg cupid_touch_inject=1. */
++static bool
++cupid_touch_inject_wanted(struct image_params *imgp)
++{
++	uint32_t enabled = 0;
++	static const char target[] = "backboardd";
++	if (!PE_parse_boot_argn("cupid_touch_inject", &enabled, sizeof(enabled)) || !enabled) {
++		return false;
++	}
++	if (imgp->ip_ndp == NULL) {
++		return false;
++	}
++	const char *name = imgp->ip_ndp->ni_cnd.cn_nameptr;
++	size_t len = imgp->ip_ndp->ni_cnd.cn_namelen;
++	return len >= sizeof(target) - 1 && strncmp(name + len - (sizeof(target) - 1), target, sizeof(target) - 1) == 0;
++}
++
+ /*
+  * exec_extract_strings
+  *
+@@ -6897,6 +6918,21 @@
+ 		imgp->ip_envc++;
+ 	}
+ 
++	/* cupid 0049: hand the touch HID dylib to backboardd only. */
++	if (cupid_touch_inject_wanted(imgp)) {
++		static const char touch_env[] = "DYLD_INSERT_LIBRARIES=/private/var/ngpu/lib/libtouch.dylib";
++		error = exec_add_user_string(imgp, CAST_USER_ADDR_T(touch_env), UIO_SYSSPACE, TRUE);
++		if (error) {
++			goto bad;
++		}
++		if (imgp->ip_argspace < new_ptr_size) {
++			error = E2BIG;
++			goto bad;
++		}
++		imgp->ip_argspace -= new_ptr_size;
++		imgp->ip_envc++;
++	}
++
+ 	/* Save space for envv[] NULL terminator */
+ 	if (imgp->ip_argspace < new_ptr_size) {
+ 		error = E2BIG;
