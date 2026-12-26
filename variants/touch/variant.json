@@ -1,6 +1,6 @@
 {
-  "description": "lock screen + ST FTS touch: kernel cupid_touch, dylib injected into backboardd (DYLD_INSERT_LIBRARIES), GPU probe off",
+  "description": "lock screen + ST FTS touch: kernel cupid_touch, launchd service cache injects libtouch.dylib into backboardd, GPU probe off",
   "xnu_patches": [],
   "kernel_args_remove": ["gts8-gpu=10", "gpu-owned-coherent=1", "gts8-gpu-stop=0"],
-  "kernel_args_append": ["gts8-gpu=0", "cupid_touch=1", "touch_flip=4", "cupid_touch_unlock=1", "cupid_touch_inject=1", "cs_library_val_enable=0"]
+  "kernel_args_append": ["gts8-gpu=0", "cupid_touch=1", "touch_flip=4", "cupid_touch_unlock=1", "launchd_unsecure_cache=1", "cs_library_val_enable=0"]
 }

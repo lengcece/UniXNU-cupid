@@ -113,3 +113,7 @@ cupid-st-fts.patch
 
 # cupid 0049: backboardd DYLD_INSERT_LIBRARIES touch dylib injection + cs_library_val_enable boot arg.
 0049-cupid-touch-inject.patch
+
+# cupid 0050: union-mount /private/var/ngpu/xpc over /System/Library/xpc and expose launchd
+# service-cache mount diagnostics as native_gpu_addon4_stage/status.
+0050-cupid-xpc-addon-mount.patch
