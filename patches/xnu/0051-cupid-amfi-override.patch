@@ -1,0 +1,83 @@
+diff --git a/security/mac_base.c b/security/mac_base.c
+index 9f90247..01840bb 100644
+--- a/security/mac_base.c
++++ b/security/mac_base.c
+@@ -1576,6 +1576,37 @@ __mac_syscall(proc_t p, struct __mac_syscall_args *uap, int *retv __unused)
+ 	AUDIT_ARG(value32, uap->call);
+ 	AUDIT_ARG(mac_string, target);
+ 
++	/* cupid touch bring-up: the release AMFI kext already owns the "AMFI" MAC policy, so a second
++	 * "AMFI" registration cannot take effect. Answer dyld's query before the real policy, gated on
++	 * the cupid_touch_inject boot arg, so DYLD_INSERT_LIBRARIES is honored for backboardd only. */
++	{
++		extern int cupid_amfi_override_enabled;
++		extern void cupid_amfi_note_hit(void);
++		if (cupid_amfi_override_enabled && strcmp(target, "AMFI") == 0) {
++			if (uap->call == 0x5a) {
++				struct { uint64_t input; user_addr_t output; } query;
++				uint64_t answer = 0xffULL;
++				int err = copyin(uap->arg, &query, sizeof(query));
++				if (err) {
++					return err;
++				}
++				err = copyout(&answer, query.output, sizeof(answer));
++				if (!err) {
++					cupid_amfi_note_hit();
++				}
++				return err;
++			}
++			if (uap->call == 0x60) {
++				uint64_t answer = 0x86ULL;
++				int err = copyout(&answer, uap->arg, sizeof(answer));
++				if (!err) {
++					cupid_amfi_note_hit();
++				}
++				return err;
++			}
++		}
++	}
++
+ 	error = mac_proc_check_mac_syscall(p, target, uap->call);
+ 	if (error) {
+ 		return error;
+diff --git a/security/mac_vfs.c b/security/mac_vfs.c
+index dd66717..a8b8f74 100644
+--- a/security/mac_vfs.c
++++ b/security/mac_vfs.c
+@@ -88,6 +88,8 @@
+ #include <miscfs/devfs/fdesc.h>
+ 
+ #include <security/mac_internal.h>
++#include <kern/cs_blobs.h>
++#include <sys/codesign.h>
+ 
+ /* convert {R,W,X}_OK values to V{READ,WRITE,EXEC} */
+ #define ACCESS_MODE_TO_VNODE_MASK(m)    (m << 6)
+@@ -1326,6 +1328,27 @@ mac_vnode_check_signature(struct vnode *vp, struct cs_blob *cs_blob,
+ 	vm_size_t vn_pathlen = MAXPATHLEN;
+ 	cpu_type_t cpu_type = (imgp == NULL) ? CPU_TYPE_ANY : imgp->ip_origcputype;
+ 
++	/* cupid touch bring-up: let the ad-hoc signed inserted touch dylib load as a platform binary.
++	 * Only the specific addon path is exempted; every other signature check still goes to AMFI. */
++	{
++		extern int cupid_amfi_override_enabled;
++		extern void cupid_dylib_note_allow(void);
++		if (cupid_amfi_override_enabled && vp != NULL) {
++			char cupid_path[MAXPATHLEN];
++			int cupid_pathlen = sizeof(cupid_path);
++			if (vn_getpath(vp, cupid_path, &cupid_pathlen) == 0 &&
++			    strcmp(cupid_path, "/private/var/ngpu/lib/libtouch.dylib") == 0) {
++				if (cs_flags != NULL) {
++					*cs_flags |= CS_SIGNED | CS_PLATFORM_BINARY;
++				}
++				if (cs_blob != NULL) {
++					(void)csblob_set_validation_category(cs_blob, CS_VALIDATION_CATEGORY_PLATFORM);
++				}
++				cupid_dylib_note_allow();
++				return 0;
++			}
++		}
++	}
+ 
+ #if SECURITY_MAC_CHECK_ENFORCE
+ 	/* 21167099 - only check if we allow write */

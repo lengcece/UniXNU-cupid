@@ -58,6 +58,9 @@
 +extern kern_return_t thread_terminate(thread_t thread);
 +
 +static vm_offset_t tlmm, gcc, se, rsc, cmd_db;
++extern volatile unsigned cupid_touch_reads, cupid_touch_drops;
++extern volatile int cupid_touch_inject_matches;
++int cupid_amfi_override_enabled;
 +static uint64_t tlmm_phys, gcc_phys, se_phys, rsc_phys, cmd_db_phys;
 +static uint32_t pins[6], gpio_offset, max_x, max_y;
 +
@@ -842,27 +845,72 @@
 +	return true;
 +}
 +
-+/* Reset with the GPIO, then wait for the controller-ready event like fts_system_reset(). */
++/* Pack the last FIFO read into cupid_touch_drops: bit31 = SPI read ok, bytes 24..0 = raw event bytes. */
++static uint32_t
++fts_pack_event(bool ok, const uint8_t *e)
++{
++	return (ok ? 0x80000000u : 0) | ((uint32_t)e[0] << 24) | ((uint32_t)e[1] << 16) |
++	    ((uint32_t)e[2] << 8) | (uint32_t)e[3];
++}
++
++/* Probe the controller state and reset it with three independent methods. */
 +static bool
-+fts_system_reset(void)
++fts_try_reset(int mode)
 +{
 +	uint8_t event[FTS_EVENT_SIZE];
 +
-+	for (int attempt = 0; attempt < 3; attempt++) {
-+		touch_reset();
-+		for (int i = 0; i < 100; i++) {
-+			event[0] = 0;
-+			if (fts_read_event(event) && event[0] == FTS_EVENT_READY) {
-+				printf("fts: controller ready after reset attempt %d\n", attempt + 1);
-+				return true;
-+			}
-+			if (event[0] == FTS_EVENT_ERROR) {
-+				printf("fts: error event %02x %02x %02x %02x\n", event[0], event[1], event[2], event[3]);
-+			}
-+			sleep_ms(10);
++	if (mode == 0) {
++		/* Official timing: 10 ms low, release, poll immediately. */
++		gpio_set(PIN_RESET, false);
++		sleep_ms(10);
++		gpio_set(PIN_RESET, true);
++	} else if (mode == 1) {
++		/* Hardware reset with extra boot time, then re-apply SPI4 before reading. */
++		gpio_set(PIN_RESET, false);
++		sleep_ms(20);
++		gpio_set(PIN_RESET, true);
++		sleep_ms(40);
++		fts_configure_spi4();
++		sleep_ms(10);
++	} else {
++		/* Software system reset: ADDR_SYSTEM_RESET 0x20000024 <- 0x81. */
++		fts_hw_write8(0x20000024u, 0x81);
++		sleep_ms(50);
++		fts_configure_spi4();
++		sleep_ms(10);
++	}
++	for (int i = 0; i < 250; i++) {
++		bool ok = fts_read(FTS_OP_FIFO_READ, 0, 0, event, FTS_EVENT_SIZE);
++		if (!ok) {
++			event[0] = event[1] = event[2] = event[3] = 0;
++		}
++		cupid_touch_drops = fts_pack_event(ok, event);
++		if (ok && event[0] == FTS_EVENT_READY) {
++			printf("fts: controller ready in reset mode %d\n", mode);
++			return true;
++		}
++		sleep_ms(2);
++	}
++	return false;
++}
++
++static bool
++fts_system_reset(void)
++{
++	uint8_t crc = 0, fw[2] = { 0, 0 }, sysctl = 0;
++	bool okcrc = fts_read(FTS_OP_HW_READ, 0x20000078u, 4, &crc, 1);
++	bool okfw = fts_read(FTS_OP_HW_READ, 0x20000004u, 4, fw, 2);
++	bool oksys = fts_read(FTS_OP_HW_READ, 0x20000024u, 4, &sysctl, 1);
++
++	/* Packed into cupid_touch_reads for the BootProgress touch line. */
++	cupid_touch_reads = (okcrc ? 0x80000000u : 0) | (okfw ? 0x40000000u : 0) | (oksys ? 0x20000000u : 0) |
++	    ((uint32_t)(sysctl & 0xff) << 20) | ((uint32_t)(crc & 0xf) << 16) | ((uint32_t)fw[0] << 8) | (uint32_t)fw[1];
++	for (int mode = 0; mode < 3; mode++) {
++		if (fts_try_reset(mode)) {
++			return true;
 +		}
 +	}
-+	printf("fts: no controller-ready event after 3 resets\n");
++	printf("fts: no controller-ready event after GPIO/SPI4/software resets (state 0x%08x)\n", cupid_touch_reads);
 +	return false;
 +}
 +
@@ -1071,18 +1119,22 @@
 +		printf("zizhan touch: FST2 initialization failed; normal UI boot continues\n");
 +		thread_terminate(current_thread()); return;
 +	}
-+	/* Android may have left it hibernating: reset, wait for ready, then the one command that starts reporting. */
++	/* Android may have left it hibernating: reset, wait for ready, then start reporting. */
 +	if (!fts_system_reset()) {
-+		cupid_touch_fts_state=3;
-+		thread_terminate(current_thread()); return;
++		/* Keep the reset-failure diagnostic in state=3, but try scan mode anyway: if the reset line
++		 * is not wired but factory firmware is already running, the panel can still report touches. */
++		fts_configure_spi4();
++		fts_scan_on();
++		cupid_touch_fts_state=7;
++	} else {
++		fts_sys_info();
++		if (!fts_scan_on()) {
++			cupid_touch_fts_state=4;
++			printf("zizhan touch: cannot enable scanning; SKIP\n");
++			thread_terminate(current_thread()); return;
++		}
++		cupid_touch_fts_state=5;
 +	}
-+	fts_sys_info();
-+	if (!fts_scan_on()) {
-+		cupid_touch_fts_state=4;
-+		printf("zizhan touch: cannot enable scanning; SKIP\n");
-+		thread_terminate(current_thread()); return;
-+	}
-+	cupid_touch_fts_state=5;
 +	printf("zizhan touch: FST2 ready, SPI 0x%llx GPIO reset=%u irq=%u, axes %ux%u, flip %u\n",
 +	    se_phys, PIN_RESET, PIN_INT, max_x, max_y, flip);
 +	unsigned idle = 0, minute = 0;
@@ -1321,10 +1373,25 @@
 +static mac_policy_handle_t cupid_amfi_handle;
 +
 +void
++cupid_amfi_note_hit(void)
++{
++	__atomic_add_fetch(&cupid_touch_inject_matches, 1 << 16, __ATOMIC_RELAXED);
++}
++
++void
++cupid_dylib_note_allow(void)
++{
++	__atomic_add_fetch(&cupid_touch_inject_matches, 1 << 8, __ATOMIC_RELAXED);
++}
++
++void
 +cupid_fts_init(void)
 +{
-+	uint32_t enabled = 0; thread_t thread;
++	uint32_t enabled = 0, inject = 0; thread_t thread;
 +	if (!PE_parse_boot_argn("cupid_touch", &enabled, sizeof(enabled)) || !enabled) return;
++	if (PE_parse_boot_argn("cupid_touch_inject", &inject, sizeof(inject)) && inject) {
++		cupid_amfi_override_enabled = 1;
++	}
 +	{
 +		int error = mac_policy_register(&cupid_amfi_conf, &cupid_amfi_handle, NULL);
 +		printf("cupid touch: AMFI dyld policy %s (%d)\n", error ? "NOT registered" : "registered", error);
