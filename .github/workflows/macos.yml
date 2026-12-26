@@ -563,6 +563,30 @@ jobs:
             cupid-pkg-v2-${{ matrix.variant }}-${{ steps.unixnu-rev.outputs.rev }}-
             cupid-pkg-v2-nogpu-${{ steps.unixnu-rev.outputs.rev }}-
 
+      - name: Make Intel package objects readable by LLVM 19
+        if: matrix.image == 'macos-26-intel'
+        working-directory: UniXNU
+        run: |
+          # The Intel runner only has LLVM 19 lld/llvm-lib, which cannot read
+          # LTO bitcode or CodeView emitted by Xcode 26 Apple clang 21.
+          # Build plain COFF objects for the UEFI package on this leg.
+          python3 - <<'PY'
+          from pathlib import Path
+          paths = list(Path('out/feeds').glob('*/BaseTools/Conf/tools_def.template'))
+          assert paths, 'tools_def.template not found'
+          for path in paths:
+              lines = path.read_text().splitlines(keepends=True)
+              changed = 0
+              for i, line in enumerate(lines):
+                  if line.startswith('DEBUG_CLANGPDB_AARCH64_CC_FLAGS'):
+                      assert ' -flto' in line and ' -gcodeview' in line, line
+                      lines[i] = line.replace(' -flto', '').replace(' -gcodeview', '')
+                      changed += 1
+              assert changed, f'no CLANGPDB AARCH64 flags in {path}'
+              path.write_text(''.join(lines))
+              print(f'patched {path}: {changed} line(s)')
+          PY
+
       - name: Build the package
         id: package
         if: steps.package-cache.outputs.cache-matched-key == ''
