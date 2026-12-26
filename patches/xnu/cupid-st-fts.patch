@@ -154,7 +154,7 @@
 +	dtb_config_ok = configuration();
 +}
 +STARTUP(SYSCTL, STARTUP_RANK_MIDDLE, cupid_touch_config_startup);
-++
++
 +static inline uint32_t
 +rd(vm_offset_t address)
 +{
