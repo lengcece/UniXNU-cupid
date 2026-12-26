@@ -23,7 +23,7 @@
  
 --- /dev/null
 +++ b/bsd/dev/cupid_fts.c
-@@ -0,0 +1,1184 @@
+@@ -0,0 +1,1197 @@
 +/* ST FingerTip (ST FTS "l3", fw st_fts_l3.ftb) SPI touch of the Xiaomi 12 (cupid, SM8450).
 + * Board plumbing from zizhan's pong_fts.c (UniXNU-zizhan, BSD-2-Clause-Patent, itself derived from
 + * Pong's goodix driver / HackiOS redwood_goodix.c, APSL 2.0). cupid wires the panel to the same
@@ -46,6 +46,7 @@
 +#include <pexpert/device_tree.h>
 +#include <sys/systm.h>
 +#include <sys/proc_internal.h>
++#include <kern/startup.h>
 +
 +
 +
@@ -136,6 +137,18 @@
 +        gpio_offset==0x100000 && pins[0]==16 && pins[1]==17 && pins[2]==18 &&
 +        pins[3]==19 && pins[4]==21 && pins[5]==20 && max_x==10800 && max_y==24000;
 +}
++
++/* SecureDTLookupEntry is only safe before PE_init_iokit(); cache the node properties in an
++ * early startup handler (same SYSCTL phase as sysctl_load_brand_string) and use the cached
++ * values when bsd_init() later starts the touch thread. */
++static bool dtb_config_ok;
++__startup_func
++static void
++cupid_touch_config_startup(void)
++{
++	dtb_config_ok = configuration();
++}
++STARTUP(SYSCTL, STARTUP_RANK_MIDDLE, cupid_touch_config_startup);
 +
 +static inline uint32_t
 +rd(vm_offset_t address)
@@ -1195,7 +1208,7 @@
 +{
 +	uint32_t enabled = 0; thread_t thread;
 +	if (!PE_parse_boot_argn("cupid_touch", &enabled, sizeof(enabled)) || !enabled) return;
-+	if (!configuration()) { return; }       /* not the zizhan FST2 node: Pong's Goodix driver owns it */
++	if (!dtb_config_ok) { cupid_touch_fts_state = -2; return; }  /* early startup DTB lookup failed */
 +	{ uint32_t unlock = 0; if (PE_parse_boot_argn("cupid_touch_unlock", &unlock, sizeof(unlock)) && unlock &&
 +	    kernel_thread_start(unlock_thread, NULL, &thread) == KERN_SUCCESS) thread_deallocate(thread); }
 +	PE_parse_boot_argn("touch_flip", &flip, sizeof(flip));
