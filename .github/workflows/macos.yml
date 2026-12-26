@@ -357,6 +357,7 @@ jobs:
           restore-keys: |
             cupid-xnu-v5-${{ matrix.variant }}-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/profiles/**','device/scripts/**','device/feeds.toml','device/variants/**') }}-${{ steps.data-bind.outputs.uuid }}-${{ steps.unixnu-rev.outputs.rev }}-
             cupid-xnu-v5-nogpu-${{ hashFiles('device/board.toml','device/configs/**','device/package/**','device/drivers/**','device/profiles/**','device/scripts/**','device/feeds.toml','device/variants/**') }}-${{ steps.data-bind.outputs.uuid }}-${{ steps.unixnu-rev.outputs.rev }}-
+            cupid-xnu-v5-${{ matrix.variant }}-
 
       - name: Install the XnuPrelink reviewed symbols
         working-directory: UniXNU

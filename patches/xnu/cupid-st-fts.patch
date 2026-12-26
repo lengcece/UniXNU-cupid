@@ -1251,9 +1251,9 @@
 +	    request.result_size != sizeof(result)) {
 +		return EINVAL;
 +	}
-+	proc_t target = proc_find((pid_t)request.token.val[5]);
++	proc_t target = proc_find((pid_t)request.token[5]);
 +	if (target == PROC_NULL) return ESRCH;
-+	bool current = (uint32_t)proc_pidversion(target) == request.token.val[7];
++	bool current = (uint32_t)proc_pidversion(target) == request.token[7];
 +	proc_rele(target);
 +	if (!current) return ESRCH;
 +	uint8_t *der = kalloc_data(request.constraint_size, Z_WAITOK);
