@@ -36,6 +36,10 @@ extern volatile uint32_t native_keyevents_refused_opens;
 /* bsd/dev/cupid_fts.c + cupid_input.c (patches/xnu/cupid-st-fts.patch): touch bring-up diagnostics. */
 extern volatile int cupid_touch_opened, cupid_touchd_stage, cupid_touch_fts_state;
 extern volatile unsigned cupid_touch_posts, cupid_touch_reads, cupid_touch_drops, cupid_touch_unlock_swipes;
+extern volatile int cupid_touch_inject_matches;
+extern volatile int native_gpu_addon4_stage, native_gpu_addon4_status;
+extern volatile int native_gpu_addon_files, native_gpu_addon_written, native_gpu_addon_same;
+extern volatile int native_gpu_addon_failed, native_gpu_addon_error;
 /* Implemented in CupidLegacyDisplayProbe.cpp; weak no-op in generated display stubs. */
 extern void native_legacy_status_rows(char *row1, char *row2, unsigned cap);
 
@@ -222,10 +226,15 @@ draw(unsigned now)
 		touch_progress = PE_parse_boot_argn("cupid_touch", &touch_value, sizeof(touch_value)) && touch_value != 0;
 	}
 	if (touch_progress) {
-		snprintf(row, sizeof(row), "touch fts=%d open=%d rd=%u post=%u drop=%u sw=%u st=%d",
+		snprintf(row, sizeof(row), "touch fts=%d open=%d rd=%u post=%u drop=%u sw=%u st=%d inj=%d",
 		    cupid_touch_fts_state, cupid_touch_opened, cupid_touch_reads, cupid_touch_posts,
-		    cupid_touch_drops, cupid_touch_unlock_swipes, cupid_touchd_stage);
+		    cupid_touch_drops, cupid_touch_unlock_swipes, cupid_touchd_stage, cupid_touch_inject_matches);
 		bp_line(&display, 30, row, 0xff00ff00);
+		snprintf(row, sizeof(row), "addon a4=%d/%d f=%d w=%d s=%d fail=%d er=%d",
+		    native_gpu_addon4_stage, native_gpu_addon4_status, native_gpu_addon_files,
+		    native_gpu_addon_written, native_gpu_addon_same, native_gpu_addon_failed,
+		    native_gpu_addon_error);
+		bp_line(&display, 27, row, 0xff00ffff);
 	} else {
 		snprintf(row, sizeof(row), "policy stage=%s err=%d",
 		    sheng_watchdog_policy_stage ? sheng_watchdog_policy_stage : "null", sheng_watchdog_policy_error);

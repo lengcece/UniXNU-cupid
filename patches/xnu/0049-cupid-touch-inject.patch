@@ -13,7 +13,7 @@
  #
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -6697,6 +6697,27 @@
+@@ -6697,6 +6697,28 @@
  }
  
  
@@ -22,6 +22,7 @@
 + * LaunchDaemons plist supplied by the addon union; injecting the signed dylib into backboardd
 + * gives it the same IOHID virtual-service context zizhan's touch.c proved. Only this one process
 + * gets the environment entry, and only with boot-arg cupid_touch_inject=1. */
++volatile int cupid_touch_inject_matches = 0;
 +static bool
 +cupid_touch_inject_wanted(struct image_params *imgp)
 +{
@@ -41,7 +42,7 @@
  /*
   * exec_extract_strings
   *
-@@ -6897,6 +6918,23 @@
+@@ -6897,6 +6918,24 @@
  		imgp->ip_envc++;
  	}
  
@@ -60,6 +61,7 @@
 +		imgp->ip_argspace -= new_ptr_size;
 +		imgp->ip_envc++;
 +		cupid_touchd_stage = -20; /* kernel added the env entry (dylib constructor should overwrite with -10) */
++		cupid_touch_inject_matches++;
 +	}
 +
  	/* Save space for envv[] NULL terminator */

@@ -23,7 +23,7 @@
  
 --- /dev/null
 +++ b/bsd/dev/cupid_fts.c
-@@ -0,0 +1,1215 @@
+@@ -0,0 +1,1318 @@
 +/* ST FingerTip (ST FTS "l3", fw st_fts_l3.ftb) SPI touch of the Xiaomi 12 (cupid, SM8450).
 + * Board plumbing from zizhan's pong_fts.c (UniXNU-zizhan, BSD-2-Clause-Patent, itself derived from
 + * Pong's goodix driver / HackiOS redwood_goodix.c, APSL 2.0). cupid wires the panel to the same
@@ -46,6 +46,9 @@
 +#include <pexpert/device_tree.h>
 +#include <sys/systm.h>
 +#include <sys/proc_internal.h>
++#include <libkern/copyio.h>
++#include <security/mac_policy.h>
++#include <kern/kalloc.h>
 +#include <kern/startup.h>
 +
 +
@@ -709,22 +712,21 @@
 +
 +void cupid_fts_init(void);
 +
-+/* ---- the ST FingerTip (FST2, chip 0x3652 "spruce") ------------------------------------------------ */
-+/* From the zizhan fst2 driver 6.0.3 (LineageOS android_kernel_xiaomi_sm8450 drivers/input/touchscreen/fst2):
-+ * every read returns one dummy byte first; the opcode, address and read stay under one chip select. */
++/* ---- ST FTS L3 (xiaomi "SALIXP", chip id 0x3640) -------------------------------------------------- */
++/* Protocol from the official Xiaomi SM8450 fts_spi L3 driver (ftsCore.c / ftsHardware.h):
++ * SPI transfers return one dummy byte before the payload; FIFO is read with 0x87 and no address;
++ * scanning is enabled by the raw command 0xA0 0x00 0x01. */
 +
 +#define FTS_OP_HW_WRITE         0xfa            /* 32-bit big-endian hardware address */
 +#define FTS_OP_HW_READ          0xfb
-+#define FTS_OP_FW_WRITE         0xb2            /* 16-bit big-endian firmware register */
-+#define FTS_OP_FW_READ          0xb1
-+#define FTS_OP_HDM_READ         0xb7
++#define FTS_OP_FIFO_READ        0x87            /* FIFO_CMD_READONE, no address */
++#define FTS_OP_SCAN_MODE        0xa0            /* FTS_CMD_SCAN_MODE, mode + settings */
 +#define FTS_HW_CHIP_ID          0x20000000u
 +#define FTS_HW_SPI4_CONFIG      0x2000002du
++#define FTS_HW_GPIO_DIRECTION   0x20000032u
 +#define FTS_HW_GPIO_PU          0x20000034u
++#define FTS_HW_GPIO_CONFIG0     0x2000003du
 +#define FTS_HW_MISO_CONFIG      0x2000003eu
-+#define FTS_FW_SCAN_MODE        0x0010
-+#define FTS_FW_HDM_REQ          0x0023
-+#define FTS_FW_FIFO             0x0060
 +/* cupid uses ST FTS L3 (Xiaomi fts_spi "SALIXP", DCHIP_ID_0=0x36, DCHIP_ID_1=0x40; the
 + * st_fts_l3.ftb header also carries 36 40), not zizhan's FST2 0x3652. */
 +#define FTS_CHIP_ID             0x3640
@@ -783,15 +785,19 @@
 +}
 +
 +static bool
-+fts_fw_write8(uint16_t address, uint8_t value)
++fts_send_bytes(const uint8_t *bytes, uint32_t length)
 +{
-+	return fts_write(FTS_OP_FW_WRITE, address, 2, &value, 1);
++	if (length > sizeof(spi_tx)) {
++		return false;
++	}
++	memcpy(spi_tx, bytes, length);
++	return spi_transfer(spi_tx, NULL, length);
 +}
 +
 +static bool
 +fts_read_event(uint8_t *event)
 +{
-+	return fts_read(FTS_OP_FW_READ, FTS_FW_FIFO, 2, event, FTS_EVENT_SIZE);
++	return fts_read(FTS_OP_FIFO_READ, 0, 0, event, FTS_EVENT_SIZE);
 +}
 +
 +static void
@@ -807,7 +813,8 @@
 +static bool
 +fts_configure_spi4(void)
 +{
-+	return fts_hw_write8(FTS_HW_GPIO_PU, 0x02) && fts_hw_write8(FTS_HW_MISO_CONFIG, 0x07) &&
++	return fts_hw_write8(FTS_HW_GPIO_DIRECTION, 0x10) && fts_hw_write8(FTS_HW_GPIO_PU, 0x02) &&
++	       fts_hw_write8(FTS_HW_MISO_CONFIG, 0x07) && fts_hw_write8(FTS_HW_GPIO_CONFIG0, 0x30) &&
 +	       fts_hw_write8(FTS_HW_SPI4_CONFIG, 0x02);
 +}
 +
@@ -841,46 +848,36 @@
 +{
 +	uint8_t event[FTS_EVENT_SIZE];
 +
-+	touch_reset();
-+	fts_configure_spi4();
-+	for (int i = 0; i < 100; i++) {
-+		if (fts_read_event(event) && event[0] == FTS_EVENT_READY) {
-+			return true;
++	for (int attempt = 0; attempt < 3; attempt++) {
++		touch_reset();
++		for (int i = 0; i < 100; i++) {
++			event[0] = 0;
++			if (fts_read_event(event) && event[0] == FTS_EVENT_READY) {
++				printf("fts: controller ready after reset attempt %d\n", attempt + 1);
++				return true;
++			}
++			if (event[0] == FTS_EVENT_ERROR) {
++				printf("fts: error event %02x %02x %02x %02x\n", event[0], event[1], event[2], event[3]);
++			}
++			sleep_ms(10);
 +		}
-+		sleep_ms(10);
 +	}
-+	printf("fts: no controller-ready event after reset\n");
++	printf("fts: no controller-ready event after 3 resets\n");
 +	return false;
 +}
 +
-+/* System information from the host data memory: firmware/config versions and the reporting resolution. */
++/* System information is optional for touch; the L3 host memory query uses the A4/A7 protocol. */
 +static void
 +fts_sys_info(void)
 +{
-+	uint8_t done = 0xff, info[32];
-+
-+	if (!fts_fw_write8(FTS_FW_HDM_REQ, 0x01)) {
-+		return;
-+	}
-+	for (int i = 0; i < 300 && done != 0; i++) {
-+		sleep_ms(10);
-+		if (!fts_read(FTS_OP_FW_READ, FTS_FW_HDM_REQ, 2, &done, 1)) {
-+			return;
-+		}
-+	}
-+	if (done != 0 || !fts_read(FTS_OP_HDM_READ, 0x0000, 2, info, sizeof(info)) || info[0] != 0x01) {
-+		printf("fts: no system information (request %02x, header %02x)\n", done, info[0]);
-+		return;
-+	}
-+	printf("fts: firmware %#x, svn %#x, config %#x, resolution %u x %u, %u x %u nodes\n",
-+	    info[16] | info[17] << 8, info[18] | info[19] << 8, info[22] | info[23] << 8,
-+	    info[24] | info[25] << 8, info[26] | info[27] << 8, info[28], info[29]);
 +}
 +
 +static bool
 +fts_scan_on(void)
 +{
-+	return fts_fw_write8(FTS_FW_SCAN_MODE, 0x01);
++	/* Official setScanMode(SCAN_MODE_ACTIVE=0x00, ACTIVE_MULTI_TOUCH=0x01): raw 3-byte write. */
++	static const uint8_t command[3] = { FTS_OP_SCAN_MODE, 0x00, 0x01 };
++	return fts_send_bytes(command, sizeof(command));
 +}
 +
 +static struct {
@@ -1221,11 +1218,117 @@
 +	thread_terminate(current_thread());
 +}
 +
++/* iOS 27 dyld asks the AMFI policy (__mac_syscall "AMFI", call 0x5a) whether restricted
++ * DYLD_* variables such as DYLD_INSERT_LIBRARIES are allowed for a platform process.
++ * This kernel has no Apple AMFI kext, so the query otherwise returns ENOPOLICY and dyld
++ * drops the backboardd touch dylib injection. Mirror fuxi's H1 compatibility answers. */
++struct cupid_dyld_query {
++	uint64_t input;
++	user_addr_t output;
++};
++
++/* libxpc launch-constraint query used by newer iOS: report that the development
++ * boot disables additional constraints, without pretending an Apple signature. */
++static int
++cupid_amfi_match_launch_constraint(user_addr_t argument)
++{
++	struct {
++		uint32_t token[8];
++		user_addr_t constraint;
++		uint32_t constraint_size, reserved;
++		user_addr_t result;
++		uint32_t result_size, reserved_result;
++	} request;
++	struct { uint32_t error; char explanation[1024]; } result = { 0 };
++	uint32_t enabled = 0;
++	if (!PE_parse_boot_argn("amfi_get_out_of_my_way", &enabled, sizeof(enabled)) || !enabled) {
++		return ENOPOLICY;
++	}
++	int error = copyin(argument, &request, sizeof(request));
++	if (error) return error;
++	if (request.constraint == USER_ADDR_NULL || request.result == USER_ADDR_NULL ||
++	    request.constraint_size < 2 || request.constraint_size > 16384 ||
++	    request.result_size != sizeof(result)) {
++		return EINVAL;
++	}
++	proc_t target = proc_find((pid_t)request.token.val[5]);
++	if (target == PROC_NULL) return ESRCH;
++	bool current = (uint32_t)proc_pidversion(target) == request.token.val[7];
++	proc_rele(target);
++	if (!current) return ESRCH;
++	uint8_t *der = kalloc_data(request.constraint_size, Z_WAITOK);
++	if (!der) return ENOMEM;
++	error = copyin(request.constraint, der, request.constraint_size);
++	if (!error) {
++		uint32_t header = 2, length = der[1];
++		if (length & 0x80) {
++			uint32_t count = length & 0x7f;
++			if (count == 0 || count > 4 || count > request.constraint_size - 2) {
++				error = EINVAL;
++			} else {
++				header += count;
++				length = 0;
++				for (uint32_t i = 0; i < count; i++) {
++					length = (length << 8) | der[2 + i];
++				}
++			}
++		}
++		if (!error && (length != request.constraint_size - header ||
++		    !(der[0] & 0x20) || (der[0] & 0x1f) == 0x1f)) {
++			error = EINVAL;
++		}
++	}
++	kfree_data(der, request.constraint_size);
++	if (error) return error;
++	strlcpy(result.explanation, "cupid development boot: launch constraints disabled by amfi_get_out_of_my_way=1",
++	    sizeof(result.explanation));
++	return copyout(&result, request.result, sizeof(result));
++}
++
++static int
++cupid_amfi_syscall(struct proc *p __unused, int call, user_addr_t arg)
++{
++	uint64_t answer;
++	switch (call) {
++	case 0x5a:
++	{
++		struct cupid_dyld_query query;
++		int error = copyin(arg, &query, sizeof(query));
++		if (error) return error;
++		answer = 0xffULL;
++		return copyout(&answer, query.output, sizeof(answer));
++	}
++	case 0x60:
++		answer = 0x86ULL;
++		return copyout(&answer, arg, sizeof(answer));
++	case 0x66:
++		return cupid_amfi_match_launch_constraint(arg);
++	default:
++		return ENOPOLICY;
++	}
++}
++
++static const struct mac_policy_ops cupid_amfi_ops = {
++	.mpo_policy_syscall = cupid_amfi_syscall,
++};
++
++static struct mac_policy_conf cupid_amfi_conf = {
++	.mpc_name = "AMFI",
++	.mpc_fullname = "cupid dyld policy compatibility",
++	.mpc_ops = &cupid_amfi_ops,
++};
++
++static mac_policy_handle_t cupid_amfi_handle;
++
 +void
 +cupid_fts_init(void)
 +{
 +	uint32_t enabled = 0; thread_t thread;
 +	if (!PE_parse_boot_argn("cupid_touch", &enabled, sizeof(enabled)) || !enabled) return;
++	{
++		int error = mac_policy_register(&cupid_amfi_conf, &cupid_amfi_handle, NULL);
++		printf("cupid touch: AMFI dyld policy %s (%d)\n", error ? "NOT registered" : "registered", error);
++	}
 +	if (!dtb_config_ok) { cupid_touch_fts_state = dtb_config_error ? dtb_config_error : -2; return; }
 +	{ uint32_t unlock = 0; if (PE_parse_boot_argn("cupid_touch_unlock", &unlock, sizeof(unlock)) && unlock &&
 +	    kernel_thread_start(unlock_thread, NULL, &thread) == KERN_SUCCESS) thread_deallocate(thread); }

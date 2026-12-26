@@ -82,8 +82,9 @@ static void say(const char *fmt, ...) {
 /* Lifecycle stage visible on the kernel BootProgress touch row:
  * 1 device opened, 2 event-system client created, 3 virtual service returned,
  * 4 virtual service opened by event server, 5 first sample read, 6 first dispatch accepted;
- * -1 IOHID symbol missing, -2 client creation stuck, -3 service never opened, -4 read failed,
- * -5 dispatch refused. Values 100+ are progress only. */
+ * -1 legacy missing-symbol marker, -21..-29 specific IOHID symbol missing,
+ * -2 client creation stuck, -3 service never opened, -4 read failed,
+ * -5 dispatch refused, -30 pthread start failed. Values 100+ are progress only. */
 static void stage(int value) {
     if (g_fd >= 0) {
         ssize_t ignored = write(g_fd, &value, sizeof(value));
@@ -267,9 +268,13 @@ static void *touch_thread(void *unused) {
     return NULL;
 }
 
+static void write_stage_marker(int value) {
+    int fd = open("/dev/cupid-touch", O_WRONLY);
+    if (fd >= 0) { ssize_t ignored = write(fd, &value, sizeof(value)); (void)ignored; close(fd); }
+}
+
 static void cupid_touch_start(void) {
-    int marker = open("/dev/cupid-touch", O_WRONLY);
-    if (marker >= 0) { int value = -10; ssize_t ignored = write(marker, &value, sizeof(value)); (void)ignored; close(marker); }
+    write_stage_marker(-10);
     void *iokit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW | RTLD_GLOBAL);
     if (!iokit) say("IOKit dlopen: %s", dlerror());
     pCreateWithType = dlsym(RTLD_DEFAULT, "IOHIDEventSystemClientCreateWithType");
@@ -281,17 +286,20 @@ static void cupid_touch_start(void) {
     pCreateFinger = dlsym(RTLD_DEFAULT, "IOHIDEventCreateDigitizerFingerEvent");
     pAppend = dlsym(RTLD_DEFAULT, "IOHIDEventAppendEvent");
     pSetInteger = dlsym(RTLD_DEFAULT, "IOHIDEventSetIntegerValue");
-    if (!pCreateWithType || !pSchedule || !pCreateService || !pRemoveService || !pDispatch || !pCreateDigitizer || !pCreateFinger || !pAppend || !pSetInteger) {
-        say("missing IOHID symbol (create=%p schedule=%p service=%p dispatch=%p digitizer=%p finger=%p append=%p set=%p)",
-            pCreateWithType, pSchedule, pCreateService, pDispatch, pCreateDigitizer, pCreateFinger, pAppend, pSetInteger);
-        int fd = open("/dev/cupid-touch", O_RDWR);
-        if (fd >= 0) { int value = -1; ssize_t ignored = write(fd, &value, sizeof(value)); (void)ignored; close(fd); }
-        return;
-    }
-    marker = open("/dev/cupid-touch", O_WRONLY);
-    if (marker >= 0) { int value = -11; ssize_t ignored = write(marker, &value, sizeof(value)); (void)ignored; close(marker); }
+#define NEED_IOHID(symbol, code) do { if (!(symbol)) { say("missing IOHID symbol " #symbol); write_stage_marker(code); return; } } while (0)
+    NEED_IOHID(pCreateWithType, -21);
+    NEED_IOHID(pSchedule, -22);
+    NEED_IOHID(pCreateService, -23);
+    NEED_IOHID(pRemoveService, -24);
+    NEED_IOHID(pDispatch, -25);
+    NEED_IOHID(pCreateDigitizer, -26);
+    NEED_IOHID(pCreateFinger, -27);
+    NEED_IOHID(pAppend, -28);
+    NEED_IOHID(pSetInteger, -29);
+#undef NEED_IOHID
+    write_stage_marker(-11);
     pthread_t th;
-    if (pthread_create(&th, NULL, touch_thread, NULL) != 0) { say("pthread_create failed"); return; }
+    if (pthread_create(&th, NULL, touch_thread, NULL) != 0) { say("pthread_create failed"); write_stage_marker(-30); return; }
     pthread_detach(th);
 }
 
