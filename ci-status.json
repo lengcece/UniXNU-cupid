@@ -1,25 +1,6 @@
 {
-  "run_id": "51881723703",
-  "conclusion": "failure",
-  "updated": "2026-12-26T02:16:48Z",
-  "artifacts": [
-    {
-      "name": "cupid-data-seed-touch",
-      "size": 610420,
-      "id": 17886556932,
-      "expired": false
-    },
-    {
-      "name": "cupid-native-symbols-touch",
-      "size": 71681,
-      "id": 17886482270,
-      "expired": false
-    },
-    {
-      "name": "cupid-ios27-kernel-logs-touch",
-      "size": 168760,
-      "id": 17886034493,
-      "expired": false
-    }
-  ]
+  "run_id": "51882785907",
+  "conclusion": "cancelled",
+  "updated": "2026-12-26T02:17:44Z",
+  "artifacts": []
 }
