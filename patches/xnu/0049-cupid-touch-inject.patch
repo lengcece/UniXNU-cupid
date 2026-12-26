@@ -41,12 +41,13 @@
  /*
   * exec_extract_strings
   *
-@@ -6897,6 +6918,21 @@
+@@ -6897,6 +6918,23 @@
  		imgp->ip_envc++;
  	}
  
 +	/* cupid 0049: hand the touch HID dylib to backboardd only. */
 +	if (cupid_touch_inject_wanted(imgp)) {
++		extern volatile int cupid_touchd_stage;
 +		static const char touch_env[] = "DYLD_INSERT_LIBRARIES=/private/var/ngpu/lib/libtouch.dylib";
 +		error = exec_add_user_string(imgp, CAST_USER_ADDR_T(touch_env), UIO_SYSSPACE, TRUE);
 +		if (error) {
@@ -58,6 +59,7 @@
 +		}
 +		imgp->ip_argspace -= new_ptr_size;
 +		imgp->ip_envc++;
++		cupid_touchd_stage = -20; /* kernel added the env entry (dylib constructor should overwrite with -10) */
 +	}
 +
  	/* Save space for envv[] NULL terminator */

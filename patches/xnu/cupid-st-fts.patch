@@ -23,7 +23,7 @@
  
 --- /dev/null
 +++ b/bsd/dev/cupid_fts.c
-@@ -0,0 +1,1202 @@
+@@ -0,0 +1,1215 @@
 +/* ST FingerTip (ST FTS "l3", fw st_fts_l3.ftb) SPI touch of the Xiaomi 12 (cupid, SM8450).
 + * Board plumbing from zizhan's pong_fts.c (UniXNU-zizhan, BSD-2-Clause-Patent, itself derived from
 + * Pong's goodix driver / HackiOS redwood_goodix.c, APSL 2.0). cupid wires the panel to the same
@@ -357,12 +357,12 @@
 +io_supply_on(void)
 +{
 +    uint32_t avdd=rpmh_address("ldoc7"), dvdd=rpmh_address("ldoc2");
-+    if (!avdd || !dvdd || ((avdd>>16)&15)!=4 || ((dvdd>>16)&15)!=4) return false;
++    if (!avdd || !dvdd || ((avdd>>16)&15)!=4 || ((dvdd>>16)&15)!=4) { cupid_touch_fts_state=21; return false; }
 +    uint32_t address[3]={dvdd,dvdd+4,dvdd+8}, data[3]={1800,1,7};
-+    if (!rpmh_write(address,data,3)) return false;
++    if (!rpmh_write(address,data,3)) { cupid_touch_fts_state=22; return false; }
 +    sleep_ms(3);
 +    address[0]=avdd;address[1]=avdd+4;address[2]=avdd+8;data[0]=3000;
-+    if (!rpmh_write(address,data,3)) return false;
++    if (!rpmh_write(address,data,3)) { cupid_touch_fts_state=23; return false; }
 +    sleep_ms(15);return true;
 +}
 +
@@ -725,7 +725,9 @@
 +#define FTS_FW_SCAN_MODE        0x0010
 +#define FTS_FW_HDM_REQ          0x0023
 +#define FTS_FW_FIFO             0x0060
-+#define FTS_CHIP_ID             0x3652
++/* cupid uses ST FTS L3 (Xiaomi fts_spi "SALIXP", DCHIP_ID_0=0x36, DCHIP_ID_1=0x40; the
++ * st_fts_l3.ftb header also carries 36 40), not zizhan's FST2 0x3652. */
++#define FTS_CHIP_ID             0x3640
 +#define FTS_EVENT_SIZE          8
 +#define FTS_EVENT_READY         0x03
 +#define FTS_EVENT_ENTER         0x13
@@ -814,16 +816,22 @@
 +{
 +	uint8_t id[2] = { 0 };
 +
-+	if (!fts_configure_spi4() || !fts_read(FTS_OP_HW_READ, FTS_HW_CHIP_ID, 4, id, 2)) {
++	if (!fts_configure_spi4()) {
++		if (verbose) cupid_touch_fts_state = 24;
++		return false;
++	}
++	if (!fts_read(FTS_OP_HW_READ, FTS_HW_CHIP_ID, 4, id, 2)) {
++		if (verbose) cupid_touch_fts_state = 25;
 +		return false;
 +	}
 +	if ((id[0] << 8 | id[1]) != FTS_CHIP_ID) {
 +		if (verbose) {
-+			printf("fts: chip id %02x %02x, expected 36 52\n", id[0], id[1]);
++			cupid_touch_fts_state = 26;
++			printf("fts: chip id %02x %02x, expected 36 40\n", id[0], id[1]);
 +		}
 +		return false;
 +	}
-+	printf("fts: chip id 0x3652 (FST2)\n");
++	printf("fts: chip id 0x3640 (FTS L3)\n");
 +	return true;
 +}
 +
@@ -1056,8 +1064,13 @@
 +	se = ml_io_map(SE_PHYS, SE_SIZE); rsc = ml_io_map(RSC_PHYS, RSC_SIZE);
 +	cmd_db = ml_io_map_wcomb(CMD_DB_PHYS, CMD_DB_SIZE);
 +	cupid_touch_fts_state=1;
-+	if (!tlmm || !gcc || !se || !rsc || !cmd_db || !bring_up()) {
-+		cupid_touch_fts_state=2;
++	if (!tlmm || !gcc || !se || !rsc || !cmd_db) {
++		cupid_touch_fts_state=20;
++		printf("zizhan touch: register mapping failed; normal UI boot continues\n");
++		thread_terminate(current_thread()); return;
++	}
++	if (!bring_up()) {
++		if (cupid_touch_fts_state==1) cupid_touch_fts_state=2;
 +		printf("zizhan touch: FST2 initialization failed; normal UI boot continues\n");
 +		thread_terminate(current_thread()); return;
 +	}

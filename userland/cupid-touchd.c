@@ -268,6 +268,8 @@ static void *touch_thread(void *unused) {
 }
 
 static void cupid_touch_start(void) {
+    int marker = open("/dev/cupid-touch", O_WRONLY);
+    if (marker >= 0) { int value = -10; ssize_t ignored = write(marker, &value, sizeof(value)); (void)ignored; close(marker); }
     void *iokit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW | RTLD_GLOBAL);
     if (!iokit) say("IOKit dlopen: %s", dlerror());
     pCreateWithType = dlsym(RTLD_DEFAULT, "IOHIDEventSystemClientCreateWithType");
@@ -286,6 +288,8 @@ static void cupid_touch_start(void) {
         if (fd >= 0) { int value = -1; ssize_t ignored = write(fd, &value, sizeof(value)); (void)ignored; close(fd); }
         return;
     }
+    marker = open("/dev/cupid-touch", O_WRONLY);
+    if (marker >= 0) { int value = -11; ssize_t ignored = write(marker, &value, sizeof(value)); (void)ignored; close(marker); }
     pthread_t th;
     if (pthread_create(&th, NULL, touch_thread, NULL) != 0) { say("pthread_create failed"); return; }
     pthread_detach(th);
