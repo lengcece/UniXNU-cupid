@@ -147,4 +147,6 @@ unixnu = "../UniXNU"
 # Development-only owner identity, like the marble bring-up value: launchd's
 # mount phase reads this until a signed owner image set is available.
 "boot-manifest-hash" = "474b0ce444b41c5380e498960cc30c45f5abd2206808b3ba378278854a0ab90d80c1976832df570c55b8401b9bce093e"
+# cupid_fts.c configuration(): version, gpio-offset, pins[6], max-x, max-y, 5 x u64 bases
+"cupid-touch" = "0100000000001000100000001100000012000000130000001500000014000000302a0000c05d000000009900000000000000000f0000000000001000000000000000a217000000000000868000000000"
 

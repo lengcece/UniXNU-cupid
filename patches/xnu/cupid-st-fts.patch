@@ -23,7 +23,7 @@
  
 --- /dev/null
 +++ b/bsd/dev/cupid_fts.c
-@@ -0,0 +1,1197 @@
+@@ -0,0 +1,1202 @@
 +/* ST FingerTip (ST FTS "l3", fw st_fts_l3.ftb) SPI touch of the Xiaomi 12 (cupid, SM8450).
 + * Board plumbing from zizhan's pong_fts.c (UniXNU-zizhan, BSD-2-Clause-Patent, itself derived from
 + * Pong's goodix driver / HackiOS redwood_goodix.c, APSL 2.0). cupid wires the panel to the same
@@ -99,48 +99,53 @@
 +	cupid_touch_post(type, id, x, y);
 +}
 +
-+static bool
-+property(DTEntry entry, const char *name, void *out, unsigned size)
-+{
-+    void *value = NULL; unsigned length = 0;
-+    if (SecureDTGetProperty(entry, name, &value, &length) != kSuccess || length != size) return false;
-+    /* FDT properties are big-endian cells: 8-byte bases are one 64-bit value; 4-byte scalars and
-+     * the pins array are 32-bit cells. Copying raw bytes into little-endian arm64 fields made
-+     * configuration() reject every property, so cupid_fts_init() returned without starting touch. */
-+    const uint8_t *p = value;
-+    if (size == 8) {
-+        uint64_t v = 0;
-+        for (unsigned i = 0; i < 8; i++) v = (v << 8) | p[i];
-+        memcpy(out, &v, sizeof(v));
-+    } else if ((size & 3) == 0) {
-+        uint32_t *dst = out;
-+        for (unsigned i = 0; i < size / 4; i++)
-+            dst[i] = ((uint32_t)p[4*i] << 24) | ((uint32_t)p[4*i+1] << 16) |
-+                     ((uint32_t)p[4*i+2] << 8) | p[4*i+3];
-+    } else {
-+        return false;
-+    }
-+    return true;
-+}
++struct cupid_touch_config {
++    uint32_t version;
++    uint32_t gpio_offset;
++    uint32_t pins[6];
++    uint32_t max_x;
++    uint32_t max_y;
++    uint64_t spi_base;
++    uint64_t tlmm_base;
++    uint64_t gcc_base;
++    uint64_t rsc_base;
++    uint64_t cmd_db_base;
++};
++static int dtb_config_error;
 +
 +static bool
 +configuration(void)
 +{
 +    DTEntry entry;
-+    if (SecureDTLookupEntry(NULL, "/arm-io/cupid-touch", &entry) != kSuccess) return false;
-+    return property(entry,"spi-base",&se_phys,8) && property(entry,"tlmm-base",&tlmm_phys,8) &&
-+        property(entry,"gcc-base",&gcc_phys,8) && property(entry,"rsc-base",&rsc_phys,8) &&
-+        property(entry,"cmd-db-base",&cmd_db_phys,8) && property(entry,"gpio-offset",&gpio_offset,4) &&
-+        property(entry,"pins",pins,sizeof(pins)) && property(entry,"max-x",&max_x,4) &&
-+        property(entry,"max-y",&max_y,4) && se_phys==0x990000 && tlmm_phys==0xf000000 &&
-+        gcc_phys==0x100000 && rsc_phys==0x17a20000 && cmd_db_phys==0x80860000 &&
-+        gpio_offset==0x100000 && pins[0]==16 && pins[1]==17 && pins[2]==18 &&
-+        pins[3]==19 && pins[4]==21 && pins[5]==20 && max_x==10800 && max_y==24000;
++    const void *value = NULL;
++    unsigned length = 0;
++    struct cupid_touch_config cfg;
++    /* The kernel receives UniXNU's Apple-format ADT from devicetree.py, which only exports
++     * nodes named via unixnu,adt-name and only copies a property whitelist; the FDT
++     * /arm-io/cupid-touch node built by build-cupid-dtb.sh never reached it. Read the
++     * board.toml [adt.chosen.bytes] cupid-touch blob (80 bytes, little-endian). */
++    if (SecureDTLookupEntry(NULL, "/chosen", &entry) != kSuccess) { dtb_config_error = -20; return false; }
++    if (SecureDTGetProperty(entry, "cupid-touch", &value, &length) != kSuccess ||
++        length != sizeof(cfg)) { dtb_config_error = -21; return false; }
++    memcpy(&cfg, value, sizeof(cfg));
++    if (cfg.version != 1) { dtb_config_error = -22; return false; }
++    se_phys = cfg.spi_base; tlmm_phys = cfg.tlmm_base; gcc_phys = cfg.gcc_base;
++    rsc_phys = cfg.rsc_base; cmd_db_phys = cfg.cmd_db_base; gpio_offset = cfg.gpio_offset;
++    for (unsigned i = 0; i < 6; i++) pins[i] = cfg.pins[i];
++    max_x = cfg.max_x; max_y = cfg.max_y;
++    if (se_phys != 0x990000 || tlmm_phys != 0xf000000 || gcc_phys != 0x100000 ||
++        rsc_phys != 0x17a20000 || cmd_db_phys != 0x80860000 || gpio_offset != 0x100000 ||
++        pins[0] != 16 || pins[1] != 17 || pins[2] != 18 || pins[3] != 19 ||
++        pins[4] != 21 || pins[5] != 20 || max_x != 10800 || max_y != 24000) {
++        dtb_config_error = -23;
++        return false;
++    }
++    dtb_config_error = 0;
++    return true;
 +}
 +
-+/* SecureDTLookupEntry is only safe before PE_init_iokit(); cache the node properties in an
-+ * early startup handler (same SYSCTL phase as sysctl_load_brand_string) and use the cached
-+ * values when bsd_init() later starts the touch thread. */
++/* SecureDTLookupEntry is only guaranteed to work before PE_init_iokit(); cache the values
++ * in an early startup handler and use them when bsd_init() later starts the touch thread. */
 +static bool dtb_config_ok;
 +__startup_func
 +static void
@@ -149,7 +154,7 @@
 +	dtb_config_ok = configuration();
 +}
 +STARTUP(SYSCTL, STARTUP_RANK_MIDDLE, cupid_touch_config_startup);
-+
+++
 +static inline uint32_t
 +rd(vm_offset_t address)
 +{
@@ -1208,7 +1213,7 @@
 +{
 +	uint32_t enabled = 0; thread_t thread;
 +	if (!PE_parse_boot_argn("cupid_touch", &enabled, sizeof(enabled)) || !enabled) return;
-+	if (!dtb_config_ok) { cupid_touch_fts_state = -2; return; }  /* early startup DTB lookup failed */
++	if (!dtb_config_ok) { cupid_touch_fts_state = dtb_config_error ? dtb_config_error : -2; return; }
 +	{ uint32_t unlock = 0; if (PE_parse_boot_argn("cupid_touch_unlock", &unlock, sizeof(unlock)) && unlock &&
 +	    kernel_thread_start(unlock_thread, NULL, &thread) == KERN_SUCCESS) thread_deallocate(thread); }
 +	PE_parse_boot_argn("touch_flip", &flip, sizeof(flip));
