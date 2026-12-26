@@ -103,7 +103,23 @@
 +{
 +    void *value = NULL; unsigned length = 0;
 +    if (SecureDTGetProperty(entry, name, &value, &length) != kSuccess || length != size) return false;
-+    memcpy(out, value, size); return true;
++    /* FDT properties are big-endian cells: 8-byte bases are one 64-bit value; 4-byte scalars and
++     * the pins array are 32-bit cells. Copying raw bytes into little-endian arm64 fields made
++     * configuration() reject every property, so cupid_fts_init() returned without starting touch. */
++    const uint8_t *p = value;
++    if (size == 8) {
++        uint64_t v = 0;
++        for (unsigned i = 0; i < 8; i++) v = (v << 8) | p[i];
++        memcpy(out, &v, sizeof(v));
++    } else if ((size & 3) == 0) {
++        uint32_t *dst = out;
++        for (unsigned i = 0; i < size / 4; i++)
++            dst[i] = ((uint32_t)p[4*i] << 24) | ((uint32_t)p[4*i+1] << 16) |
++                     ((uint32_t)p[4*i+2] << 8) | p[4*i+3];
++    } else {
++        return false;
++    }
++    return true;
 +}
 +
 +static bool
