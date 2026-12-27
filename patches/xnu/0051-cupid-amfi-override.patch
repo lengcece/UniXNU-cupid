@@ -41,19 +41,20 @@ index 9f90247..01840bb 100644
  	if (error) {
  		return error;
 diff --git a/security/mac_vfs.c b/security/mac_vfs.c
-index dd66717..a8b8f74 100644
+index a2655d1..2b54c52 100644
 --- a/security/mac_vfs.c
 +++ b/security/mac_vfs.c
-@@ -88,6 +88,8 @@
+@@ -88,6 +88,9 @@
  #include <miscfs/devfs/fdesc.h>
  
  #include <security/mac_internal.h>
++extern int cupid_amfi_override_enabled;
 +#include <kern/cs_blobs.h>
 +#include <sys/codesign.h>
  
  /* convert {R,W,X}_OK values to V{READ,WRITE,EXEC} */
  #define ACCESS_MODE_TO_VNODE_MASK(m)    (m << 6)
-@@ -1326,6 +1328,33 @@ mac_vnode_check_signature(struct vnode *vp, struct cs_blob *cs_blob,
+@@ -1326,6 +1329,33 @@ mac_vnode_check_signature(struct vnode *vp, struct cs_blob *cs_blob,
  	vm_size_t vn_pathlen = MAXPATHLEN;
  	cpu_type_t cpu_type = (imgp == NULL) ? CPU_TYPE_ANY : imgp->ip_origcputype;
  
@@ -87,3 +88,43 @@ index dd66717..a8b8f74 100644
  
  #if SECURITY_MAC_CHECK_ENFORCE
  	/* 21167099 - only check if we allow write */
+@@ -1497,6 +1527,9 @@ mac_vnode_check_ioctl(vfs_context_t ctx, struct vnode *vp, u_long cmd)
+ 	kauth_cred_t cred;
+ 	int error;
+ 
++	if (cupid_amfi_override_enabled) {
++		return 0;
++	}
+ #if SECURITY_MAC_CHECK_ENFORCE
+ 	/* 21167099 - only check if we allow write */
+ 	if (!mac_vnode_enforce) {
+@@ -1659,6 +1692,9 @@ mac_vnode_check_open(vfs_context_t ctx, struct vnode *vp, int acc_mode)
+ 	kauth_cred_t cred;
+ 	int error;
+ 
++	if (cupid_amfi_override_enabled) {
++		return 0;
++	}
+ #if SECURITY_MAC_CHECK_ENFORCE
+ 	/* 21167099 - only check if we allow write */
+ 	if (!mac_vnode_enforce) {
+@@ -1682,6 +1718,9 @@ mac_vnode_check_read(vfs_context_t ctx, struct ucred *file_cred,
+ 	kauth_cred_t cred;
+ 	int error;
+ 
++	if (cupid_amfi_override_enabled) {
++		return 0;
++	}
+ #if SECURITY_MAC_CHECK_ENFORCE
+ 	/* 21167099 - only check if we allow write */
+ 	if (!mac_vnode_enforce) {
+@@ -2115,6 +2154,9 @@ mac_vnode_check_write(vfs_context_t ctx, struct ucred *file_cred,
+ 	kauth_cred_t cred;
+ 	int error;
+ 
++	if (cupid_amfi_override_enabled) {
++		return 0;
++	}
+ #if SECURITY_MAC_CHECK_ENFORCE
+ 	/* 21167099 - only check if we allow write */
+ 	if (!mac_vnode_enforce) {
