@@ -39,7 +39,7 @@ jobs:
       - name: Build touch addon (classic mod_init_func)
         env:
           DEVELOPER_DIR: ${{ matrix.developer_dir }}
-          CUPID_TOUCH_DYLIB_ARCH: arm64e
+          CUPID_TOUCH_DYLIB_ARCH: arm64
         run: |
           mkdir -p build/fast
           bash scripts/build-touch-addon.sh build/fast/cupid-touch-addon.bin
@@ -49,7 +49,7 @@ jobs:
       - name: Upload fast touch addon
         uses: actions/upload-artifact@v4
         with:
-          name: cupid-touch-addon-fast-${{ matrix.image }}
+          name: cupid-touch-addon-arm64-${{ matrix.image }}
           path: |
             build/fast/cupid-touch-addon.bin
             build/fast/libtouch.dylib
