@@ -23,11 +23,13 @@ xcrun --sdk iphoneos clang -target arm64e-apple-ios18.0 -isysroot "$SDK" -O2 -Wa
 codesign --force --sign - --pagesize 4096 --entitlements "$DEVICE/userland/cupid-touchd.entitlements" "$WORK/cupid-touchd"
 codesign --verify --strict "$WORK/cupid-touchd"
 
-# Fallback dylib (not loaded while cupid_touch_inject is absent). Build arm64e like pong's
-# injected UI dylib so iOS 27's arm64e backboardd accepts the slice. Match zizhan and HakiOS:
-# link classic Mach-O init/rebase (__DATA,__mod_init_func, no LC_DYLD_CHAINED_FIXUPS); the
-# iOS 27 SDK's new __TEXT,__init_offsets form was never observed running its constructor.
-xcrun --sdk iphoneos clang -target arm64e-apple-ios18.0 -isysroot "$SDK" -O2 -Wall -Wextra \
+# Fallback dylib (injected into backboardd). Match HakiOS: keep the arm64e slice for
+# iOS 27 backboardd but link with an older Xcode/SDK that still emits classic bind opcodes
+# (__DATA,__mod_init_func, no LC_DYLD_CHAINED_FIXUPS). Xcode 26.6's ld rejects bind opcodes
+# for arm64e ("switching to chained fixups"), which produced the __TEXT,__init_offsets dylib
+# whose constructor never ran on the device. Override the arch only for diagnostics.
+DYLIB_ARCH=${CUPID_TOUCH_DYLIB_ARCH:-arm64e}
+xcrun --sdk iphoneos clang -target ${DYLIB_ARCH}-apple-ios18.0 -isysroot "$SDK" -O2 -Wall -Wextra \
   -dynamiclib -DCUPID_TOUCH_DYLIB -Wl,-no_fixup_chains \
   -framework CoreFoundation -framework IOKit \
   "$DEVICE/userland/cupid-touchd.c" -o "$WORK/libtouch.dylib"

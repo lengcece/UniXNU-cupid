@@ -1,0 +1,55 @@
+name: Fast touch addon build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [gpu-port-baseline]
+    paths:
+      - "scripts/build-touch-addon.sh"
+      - "userland/cupid-touchd.c"
+      - "userland/ios27-launchd-cache.plist.gz"
+      - ".github/workflows/touch-addon-fast.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  touch:
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: macos-26-intel
+            developer_dir: /Applications/Xcode_26.6.app/Contents/Developer
+          - image: macos-15
+            developer_dir: ""
+          - image: macos-15-intel
+            developer_dir: ""
+    runs-on: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show toolchain
+        run: |
+          set +e
+          ls -d /Applications/Xcode*.app 2>/dev/null
+          echo "selected: $(xcode-select -p)"
+          xcrun --sdk iphoneos --show-sdk-path
+          xcrun clang --version | head -2
+      - name: Build touch addon (classic mod_init_func)
+        env:
+          DEVELOPER_DIR: ${{ matrix.developer_dir }}
+          CUPID_TOUCH_DYLIB_ARCH: arm64e
+        run: |
+          mkdir -p build/fast
+          bash scripts/build-touch-addon.sh build/fast/cupid-touch-addon.bin
+          cp build/touch-addon/libtouch.dylib build/fast/libtouch.dylib
+          xcrun otool -l build/fast/libtouch.dylib | grep -E "LC_DYLD_CHAINED_FIXUPS|sectname __mod_init_func|sectname __init_offsets" || true
+          xcrun otool -h build/fast/libtouch.dylib | head -3
+      - name: Upload fast touch addon
+        uses: actions/upload-artifact@v4
+        with:
+          name: cupid-touch-addon-fast-${{ matrix.image }}
+          path: |
+            build/fast/cupid-touch-addon.bin
+            build/fast/libtouch.dylib
