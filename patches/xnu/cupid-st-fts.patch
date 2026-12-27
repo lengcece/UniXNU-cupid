@@ -23,7 +23,7 @@
  
 --- /dev/null
 +++ b/bsd/dev/cupid_fts.c
-@@ -0,0 +1,1385 @@
+@@ -0,0 +1,1409 @@
 +/* ST FingerTip (ST FTS "l3", fw st_fts_l3.ftb) SPI touch of the Xiaomi 12 (cupid, SM8450).
 + * Board plumbing from zizhan's pong_fts.c (UniXNU-zizhan, BSD-2-Clause-Patent, itself derived from
 + * Pong's goodix driver / HackiOS redwood_goodix.c, APSL 2.0). cupid wires the panel to the same
@@ -59,7 +59,10 @@
 +
 +static vm_offset_t tlmm, gcc, se, rsc, cmd_db;
 +extern volatile unsigned cupid_touch_reads, cupid_touch_drops;
++extern volatile uint32_t cupid_fts_reset_diag, cupid_fts_last_event;
++extern volatile unsigned cupid_amfi_hits, cupid_dylib_allows;
 +extern volatile int cupid_touch_inject_matches;
++extern unsigned int mac_vnode_enforce;
 +int cupid_amfi_override_enabled;
 +static uint64_t tlmm_phys, gcc_phys, se_phys, rsc_phys, cmd_db_phys;
 +static uint32_t pins[6], gpio_offset, max_x, max_y;
@@ -845,7 +848,7 @@
 +	return true;
 +}
 +
-+/* Pack the last FIFO read into cupid_touch_drops: bit31 = SPI read ok, bytes 24..0 = raw event bytes. */
++/* Pack the last FIFO read into cupid_fts_last_event: bit31 = SPI read ok, bytes 24..0 = raw event bytes. */
 +static uint32_t
 +fts_pack_event(bool ok, const uint8_t *e)
 +{
@@ -884,7 +887,7 @@
 +		if (!ok) {
 +			event[0] = event[1] = event[2] = event[3] = 0;
 +		}
-+		cupid_touch_drops = fts_pack_event(ok, event);
++		cupid_fts_last_event = fts_pack_event(ok, event);
 +		if (ok && event[0] == FTS_EVENT_READY) {
 +			printf("fts: controller ready in reset mode %d\n", mode);
 +			return true;
@@ -902,15 +905,15 @@
 +	bool okfw = fts_read(FTS_OP_HW_READ, 0x20000004u, 4, fw, 2);
 +	bool oksys = fts_read(FTS_OP_HW_READ, 0x20000024u, 4, &sysctl, 1);
 +
-+	/* Packed into cupid_touch_reads for the BootProgress touch line. */
-+	cupid_touch_reads = (okcrc ? 0x80000000u : 0) | (okfw ? 0x40000000u : 0) | (oksys ? 0x20000000u : 0) |
++	/* Packed into cupid_fts_reset_diag for the BootProgress touch line. */
++	cupid_fts_reset_diag = (okcrc ? 0x80000000u : 0) | (okfw ? 0x40000000u : 0) | (oksys ? 0x20000000u : 0) |
 +	    ((uint32_t)(sysctl & 0xff) << 20) | ((uint32_t)(crc & 0xf) << 16) | ((uint32_t)fw[0] << 8) | (uint32_t)fw[1];
 +	for (int mode = 0; mode < 3; mode++) {
 +		if (fts_try_reset(mode)) {
 +			return true;
 +		}
 +	}
-+	printf("fts: no controller-ready event after GPIO/SPI4/software resets (state 0x%08x)\n", cupid_touch_reads);
++	printf("fts: no controller-ready event after GPIO/SPI4/software resets (state 0x%08x)\n", cupid_fts_reset_diag);
 +	return false;
 +}
 +
@@ -923,9 +926,21 @@
 +static bool
 +fts_scan_on(void)
 +{
-+	/* Official setScanMode(SCAN_MODE_ACTIVE=0x00, ACTIVE_MULTI_TOUCH=0x01): raw 3-byte write. */
-+	static const uint8_t command[3] = { FTS_OP_SCAN_MODE, 0x00, 0x01 };
-+	return fts_send_bytes(command, sizeof(command));
++	/* thor hakios.fts.c proven sequence: FIFO interrupt enable (IER 0x41), sense off, then active
++	 * multi-touch on, and drain the controller-ready/old FIFO events. */
++	static const uint8_t sense_off[3] = { FTS_OP_SCAN_MODE, 0x00, 0x00 };
++	static const uint8_t sense_on[3] = { FTS_OP_SCAN_MODE, 0x00, 0x01 };
++	uint8_t event[FTS_EVENT_SIZE];
++	bool ok = fts_hw_write8(0x20000029u, 0x41) && fts_send_bytes(sense_off, sizeof(sense_off));
++	sleep_ms(50);
++	ok = fts_send_bytes(sense_on, sizeof(sense_on)) && ok;
++	sleep_ms(20);
++	for (int i = 0; i < 64; i++) {
++		if (!fts_read_event(event) || event[0] == 0x00) {
++			break;
++		}
++	}
++	return ok;
 +}
 +
 +static struct {
@@ -1253,8 +1268,12 @@
 +		proc_iterate(PROC_ALLPROCLIST, synth_find_springboard, &found, NULL, NULL);
 +	}
 +	if (!found) { printf("cupid touch: unlock swipe SKIP (no SpringBoard)\n"); thread_terminate(current_thread()); return; }
-+	sleep_ms(8000);
-+	for (unsigned n = 0; n < 12; n++) {
++	for (unsigned waited = 0; !cupid_touch_opened && waited < 120; waited++) {
++		sleep_ms(1000);
++	}
++	if (!cupid_touch_opened) { printf("cupid touch: unlock swipe SKIP (no touch bridge)\n"); thread_terminate(current_thread()); return; }
++	sleep_ms(3000);
++	for (unsigned n = 0; n < 3; n++) {
 +		printf("cupid touch: synthetic unlock swipe %u\n", n + 1);
 +		cupid_touch_activity++;
 +		touch_post(PONG_TOUCH_DOWN, id, x, from);
@@ -1265,7 +1284,7 @@
 +		}
 +		touch_post(PONG_TOUCH_UP, id, x, to);
 +		__atomic_add_fetch(&cupid_touch_unlock_swipes,1,__ATOMIC_RELAXED);
-+		sleep_ms(3000);
++		sleep_ms(2500);
 +	}
 +	thread_terminate(current_thread());
 +}
@@ -1375,13 +1394,13 @@
 +void
 +cupid_amfi_note_hit(void)
 +{
-+	__atomic_add_fetch(&cupid_touch_inject_matches, 1 << 16, __ATOMIC_RELAXED);
++	__atomic_add_fetch(&cupid_amfi_hits, 1, __ATOMIC_RELAXED);
 +}
 +
 +void
 +cupid_dylib_note_allow(void)
 +{
-+	__atomic_add_fetch(&cupid_touch_inject_matches, 1 << 8, __ATOMIC_RELAXED);
++	__atomic_add_fetch(&cupid_dylib_allows, 1, __ATOMIC_RELAXED);
 +}
 +
 +void
@@ -1391,6 +1410,11 @@
 +	if (!PE_parse_boot_argn("cupid_touch", &enabled, sizeof(enabled)) || !enabled) return;
 +	if (PE_parse_boot_argn("cupid_touch_inject", &inject, sizeof(inject)) && inject) {
 +		cupid_amfi_override_enabled = 1;
++		/* The sealed sandbox/AMFI policies deny backboardd read access to our addon directory
++		 * and /dev node; pong boots with its development AMFI policy active. Disable the MAC
++		 * vnode gate so libtouch.dylib can be read and /dev/cupid-touch opened. */
++		mac_vnode_enforce = 0;
++		printf("cupid touch: mac_vnode_enforce=0 for touch bridge\n");
 +	}
 +	{
 +		int error = mac_policy_register(&cupid_amfi_conf, &cupid_amfi_handle, NULL);
@@ -1411,7 +1435,7 @@
 +
 --- /dev/null
 +++ b/bsd/dev/cupid_input.c
-@@ -0,0 +1,123 @@
+@@ -0,0 +1,138 @@
 +/* Blocking touch queue, adapted from the earlier redwood_input.c (APSL 2.0).
 + * Real Goodix and PMIC producers have separate queues and prerequisite gates. */
 +#include <pexpert/arm64/board_config.h>
@@ -1441,6 +1465,8 @@
 +/* BootProgress diagnostics (read by package/BootProgressCupid.c) and touchd lifecycle from write(). */
 +volatile int cupid_touch_opened, cupid_touchd_stage = -1, cupid_touch_fts_state;
 +volatile unsigned cupid_touch_posts, cupid_touch_reads, cupid_touch_drops, cupid_touch_unlock_swipes;
++volatile uint32_t cupid_fts_reset_diag, cupid_fts_last_event;
++volatile unsigned cupid_amfi_hits, cupid_dylib_allows;
 +
 +void
 +cupid_touch_post(uint32_t type,uint32_t finger,uint32_t x,uint32_t y)
@@ -1498,8 +1524,8 @@
 +    lck_mtx_unlock(&touch_lock);return error;
 +}
 +
-+/* Touch bridge lifecycle: the injected userspace dylib writes one int stage after opening
-+ * /dev/cupid-touch O_RDWR; this is diagnostic only and never gates the read stream. */
++/* Touch bridge lifecycle: the injected userspace dylib sets one int stage via ioctl on its
++ * read-only fd (or the legacy write path), diagnostic only and never gating the read stream. */
 +static int
 +touch_write(dev_t dev,struct uio *uio,__unused int flags)
 +{
@@ -1511,9 +1537,22 @@
 +    return error;
 +}
 +
++/* _IOW('C', 1, int): sys_ioctl copies the int in, so data is a kernel pointer here. */
++#define CUPID_TOUCH_IOC_SET_STAGE 0x40044301u
++static int
++touch_ioctl(dev_t dev,u_long cmd,caddr_t data,__unused int flag,__unused struct proc *p)
++{
++    if (minor(dev)>1) return ENXIO;
++    if (cmd==CUPID_TOUCH_IOC_SET_STAGE && data!=NULL) {
++        cupid_touchd_stage=*(int *)data;
++        return 0;
++    }
++    return ENOTTY;
++}
++
 +static const struct cdevsw touch_cdevsw={
 +    .d_open=touch_open,.d_close=touch_close,.d_read=touch_read,.d_write=touch_write,
-+    .d_ioctl=eno_ioctl,.d_stop=eno_stop,.d_reset=eno_reset,.d_select=eno_select,
++    .d_ioctl=touch_ioctl,.d_stop=eno_stop,.d_reset=eno_reset,.d_select=eno_select,
 +    .d_mmap=eno_mmap,.d_strategy=eno_strat,.d_type=0,
 +};
 +
@@ -1537,7 +1576,7 @@
 +
 --- /dev/null
 +++ b/bsd/sys/cupid_input.h
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,28 @@
 +/* Cupid touch / button records. Adapted from zizhan's pong_input.h (UniXNU-zizhan, BSD-2-Clause-Patent). */
 +#ifndef _SYS_CUPID_INPUT_H_
 +#define _SYS_CUPID_INPUT_H_
@@ -1557,6 +1596,8 @@
 +#ifdef KERNEL
 +extern volatile int cupid_touch_opened, cupid_touchd_stage, cupid_touch_fts_state;
 +extern volatile unsigned cupid_touch_posts, cupid_touch_reads, cupid_touch_drops, cupid_touch_unlock_swipes;
++extern volatile uint32_t cupid_fts_reset_diag, cupid_fts_last_event;
++extern volatile unsigned cupid_amfi_hits, cupid_dylib_allows;
 +void cupid_touch_post(uint32_t, uint32_t, uint32_t, uint32_t);
 +bool cupid_touch_device_ready(void);
 +bool cupid_buttons_device_ready(void);

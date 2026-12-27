@@ -36,6 +36,8 @@ extern volatile uint32_t native_keyevents_refused_opens;
 /* bsd/dev/cupid_fts.c + cupid_input.c (patches/xnu/cupid-st-fts.patch): touch bring-up diagnostics. */
 extern volatile int cupid_touch_opened, cupid_touchd_stage, cupid_touch_fts_state;
 extern volatile unsigned cupid_touch_posts, cupid_touch_reads, cupid_touch_drops, cupid_touch_unlock_swipes;
+extern volatile uint32_t cupid_fts_reset_diag, cupid_fts_last_event;
+extern volatile unsigned cupid_amfi_hits, cupid_dylib_allows;
 extern volatile int cupid_touch_inject_matches;
 extern volatile int native_gpu_addon4_stage, native_gpu_addon4_status;
 extern volatile int native_gpu_addon_files, native_gpu_addon_written, native_gpu_addon_same;
@@ -226,9 +228,10 @@ draw(unsigned now)
 		touch_progress = PE_parse_boot_argn("cupid_touch", &touch_value, sizeof(touch_value)) && touch_value != 0;
 	}
 	if (touch_progress) {
-		snprintf(row, sizeof(row), "touch fts=%d open=%d rd=%u post=%u drop=%u sw=%u st=%d inj=%d",
+		snprintf(row, sizeof(row), "touch fts=%d open=%d rd=%u post=%u drop=%u sw=%u st=%d inj=%d amfi=%u dyl=%u rst=%u ev=%u",
 		    cupid_touch_fts_state, cupid_touch_opened, cupid_touch_reads, cupid_touch_posts,
-		    cupid_touch_drops, cupid_touch_unlock_swipes, cupid_touchd_stage, cupid_touch_inject_matches);
+		    cupid_touch_drops, cupid_touch_unlock_swipes, cupid_touchd_stage, cupid_touch_inject_matches,
+		    cupid_amfi_hits, cupid_dylib_allows, cupid_fts_reset_diag, cupid_fts_last_event);
 		bp_line(&display, 30, row, 0xff00ff00);
 		snprintf(row, sizeof(row), "addon a4=%d/%d f=%d w=%d s=%d fail=%d er=%d",
 		    native_gpu_addon4_stage, native_gpu_addon4_status, native_gpu_addon_files,

@@ -23,6 +23,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/types.h>
+#include <sys/ioctl.h>
 
 typedef struct __IOHIDEvent *IOHIDEventRef;
 typedef struct __IOHIDEventSystemClient *IOHIDEventSystemClientRef;
@@ -60,6 +61,7 @@ static void (*pSetInteger)(IOHIDEventRef, uint32_t, CFIndex);
 #define FIELD_IS_BUILT_IN 0x4
 #define FIELD_DIGITIZER_DISPLAY_INTEGRATED 0xb0019
 #define MAX_FINGERS 10
+#define CUPID_TOUCH_IOC_SET_STAGE 0x40044301u
 #define EDGE_SIDE (16.0 / 375)
 #define EDGE_TOP (16.0 / 812)
 #define EDGE_BOTTOM (34.0 / 812)
@@ -87,7 +89,7 @@ static void say(const char *fmt, ...) {
  * -5 dispatch refused, -30 pthread start failed. Values 100+ are progress only. */
 static void stage(int value) {
     if (g_fd >= 0) {
-        ssize_t ignored = write(g_fd, &value, sizeof(value));
+        int ignored = ioctl(g_fd, CUPID_TOUCH_IOC_SET_STAGE, &value);
         (void)ignored;
     }
 }
@@ -248,7 +250,8 @@ static IOHIDServiceClientRef wait_for_service(void) {
 static void *touch_thread(void *unused) {
     (void)unused;
     int fd = -1;
-    for (unsigned i = 0; i < 600 && fd < 0; i++) { fd = open("/dev/cupid-touch", O_RDWR); if (fd < 0) usleep(200000); }
+    /* zizhan/pong open their touch node O_RDONLY; O_RDWR/O_WRONLY was refused by the sandbox. */
+    for (unsigned i = 0; i < 600 && fd < 0; i++) { fd = open("/dev/cupid-touch", O_RDONLY | O_CLOEXEC); if (fd < 0) usleep(200000); }
     if (fd < 0) { say("open /dev/cupid-touch failed: %s", strerror(errno)); return NULL; }
     g_fd = fd;
     stage(1);
@@ -269,14 +272,13 @@ static void *touch_thread(void *unused) {
 }
 
 static void write_stage_marker(int value) {
-    int fd = open("/dev/cupid-touch", O_WRONLY);
-    if (fd >= 0) { ssize_t ignored = write(fd, &value, sizeof(value)); (void)ignored; close(fd); }
+    int fd = open("/dev/cupid-touch", O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) { int ignored = ioctl(fd, CUPID_TOUCH_IOC_SET_STAGE, &value); (void)ignored; close(fd); }
 }
 
 static void cupid_touch_start(void) {
     write_stage_marker(-10);
-    void *iokit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW | RTLD_GLOBAL);
-    if (!iokit) say("IOKit dlopen: %s", dlerror());
+    /* IOKit is already loaded in backboardd; avoid dlopen while dyld is still in constructors. */
     pCreateWithType = dlsym(RTLD_DEFAULT, "IOHIDEventSystemClientCreateWithType");
     pSchedule = dlsym(RTLD_DEFAULT, "IOHIDEventSystemClientScheduleWithDispatchQueue");
     pCreateService = dlsym(RTLD_DEFAULT, "IOHIDVirtualServiceClientCreateWithCallbacks");

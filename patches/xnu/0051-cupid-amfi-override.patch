@@ -53,7 +53,7 @@ index dd66717..a8b8f74 100644
  
  /* convert {R,W,X}_OK values to V{READ,WRITE,EXEC} */
  #define ACCESS_MODE_TO_VNODE_MASK(m)    (m << 6)
-@@ -1326,6 +1328,27 @@ mac_vnode_check_signature(struct vnode *vp, struct cs_blob *cs_blob,
+@@ -1326,6 +1328,33 @@ mac_vnode_check_signature(struct vnode *vp, struct cs_blob *cs_blob,
  	vm_size_t vn_pathlen = MAXPATHLEN;
  	cpu_type_t cpu_type = (imgp == NULL) ? CPU_TYPE_ANY : imgp->ip_origcputype;
  
@@ -65,8 +65,14 @@ index dd66717..a8b8f74 100644
 +		if (cupid_amfi_override_enabled && vp != NULL) {
 +			char cupid_path[MAXPATHLEN];
 +			int cupid_pathlen = sizeof(cupid_path);
-+			if (vn_getpath(vp, cupid_path, &cupid_pathlen) == 0 &&
-+			    strcmp(cupid_path, "/private/var/ngpu/lib/libtouch.dylib") == 0) {
++			const char *cupid_base = NULL;
++			if (vn_getpath(vp, cupid_path, &cupid_pathlen) == 0) {
++				cupid_base = strrchr(cupid_path, '/');
++				if (cupid_base) {
++					cupid_base++;
++				}
++			}
++			if (cupid_base != NULL && strcmp(cupid_base, "libtouch.dylib") == 0) {
 +				if (cs_flags != NULL) {
 +					*cs_flags |= CS_SIGNED | CS_PLATFORM_BINARY;
 +				}
