@@ -61,7 +61,7 @@ static void (*pSetInteger)(IOHIDEventRef, uint32_t, CFIndex);
 #define FIELD_IS_BUILT_IN 0x4
 #define FIELD_DIGITIZER_DISPLAY_INTEGRATED 0xb0019
 #define MAX_FINGERS 10
-#define CUPID_TOUCH_IOC_SET_STAGE 0x40044301u
+#define CUPID_TOUCH_IOC_SET_STAGE 0x80044301u /* Darwin _IOW('C', 1, int) */
 #define EDGE_SIDE (16.0 / 375)
 #define EDGE_TOP (16.0 / 812)
 #define EDGE_BOTTOM (34.0 / 812)
@@ -272,8 +272,21 @@ static void *touch_thread(void *unused) {
 }
 
 static void write_stage_marker(int value) {
-    int fd = open("/dev/cupid-touch", O_RDONLY | O_CLOEXEC);
-    if (fd >= 0) { int ignored = ioctl(fd, CUPID_TOUCH_IOC_SET_STAGE, &value); (void)ignored; close(fd); }
+    /* Prefer the legacy write path on a writable fd; fall back to the corrected
+     * Darwin _IOW ioctl on a read-only fd. Both are diagnostic only. */
+    int fd = open("/dev/cupid-touch", O_RDWR | O_CLOEXEC);
+    if (fd >= 0) {
+        ssize_t ignored = write(fd, &value, sizeof(value));
+        (void)ignored;
+        close(fd);
+        return;
+    }
+    fd = open("/dev/cupid-touch", O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        int ignored = ioctl(fd, CUPID_TOUCH_IOC_SET_STAGE, &value);
+        (void)ignored;
+        close(fd);
+    }
 }
 
 static void cupid_touch_start(void) {

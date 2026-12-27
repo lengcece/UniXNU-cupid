@@ -1538,12 +1538,12 @@
 +}
 +
 +/* _IOW('C', 1, int): sys_ioctl copies the int in, so data is a kernel pointer here. */
-+#define CUPID_TOUCH_IOC_SET_STAGE 0x40044301u
++#define CUPID_TOUCH_IOC_SET_STAGE 0x80044301u /* Darwin _IOW('C', 1, int) */
 +static int
 +touch_ioctl(dev_t dev,u_long cmd,caddr_t data,__unused int flag,__unused struct proc *p)
 +{
 +    if (minor(dev)>1) return ENXIO;
-+    if (cmd==CUPID_TOUCH_IOC_SET_STAGE && data!=NULL) {
++    if ((cmd==CUPID_TOUCH_IOC_SET_STAGE || cmd==0x40044301u) && data!=NULL) {
 +        cupid_touchd_stage=*(int *)data;
 +        return 0;
 +    }
