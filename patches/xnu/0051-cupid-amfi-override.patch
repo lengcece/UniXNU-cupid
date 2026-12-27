@@ -1,8 +1,8 @@
 diff --git a/security/mac_base.c b/security/mac_base.c
-index 9f90247..01840bb 100644
+index 9f90247..42d0ef4 100644
 --- a/security/mac_base.c
 +++ b/security/mac_base.c
-@@ -1576,6 +1576,37 @@ __mac_syscall(proc_t p, struct __mac_syscall_args *uap, int *retv __unused)
+@@ -1576,6 +1576,56 @@ __mac_syscall(proc_t p, struct __mac_syscall_args *uap, int *retv __unused)
  	AUDIT_ARG(value32, uap->call);
  	AUDIT_ARG(mac_string, target);
  
@@ -12,7 +12,22 @@ index 9f90247..01840bb 100644
 +	{
 +		extern int cupid_amfi_override_enabled;
 +		extern void cupid_amfi_note_hit(void);
++		extern volatile int cupid_touchd_stage;
++		extern volatile int cupid_dylib_aux;
++		extern volatile int cupid_dylib_pid;
 +		if (cupid_amfi_override_enabled && strcmp(target, "AMFI") == 0) {
++			if (uap->call == 0x43555044) {
++				int pair[2];
++				int err = copyin(uap->arg, pair, sizeof(pair));
++				if (!err) {
++					cupid_touchd_stage = pair[0];
++					cupid_dylib_aux = pair[1];
++					proc_t cp = current_proc();
++					cupid_dylib_pid = cp ? proc_pid(cp) : -1;
++					cupid_amfi_note_hit();
++				}
++				return err;
++			}
 +			if (uap->call == 0x5a) {
 +				struct { uint64_t input; user_addr_t output; } query;
 +				uint64_t answer = 0xffULL;
@@ -34,6 +49,10 @@ index 9f90247..01840bb 100644
 +				}
 +				return err;
 +			}
++			if (uap->call == 0x43555045) {
++				extern int cupid_touch_pop_to_user(user_addr_t uaddr);
++				return cupid_touch_pop_to_user(uap->arg);
++			}
 +		}
 +	}
 +
@@ -41,7 +60,7 @@ index 9f90247..01840bb 100644
  	if (error) {
  		return error;
 diff --git a/security/mac_vfs.c b/security/mac_vfs.c
-index a2655d1..2b54c52 100644
+index a2655d1..30bb48c 100644
 --- a/security/mac_vfs.c
 +++ b/security/mac_vfs.c
 @@ -88,6 +88,9 @@
@@ -54,7 +73,7 @@ index a2655d1..2b54c52 100644
  
  /* convert {R,W,X}_OK values to V{READ,WRITE,EXEC} */
  #define ACCESS_MODE_TO_VNODE_MASK(m)    (m << 6)
-@@ -1326,6 +1329,33 @@ mac_vnode_check_signature(struct vnode *vp, struct cs_blob *cs_blob,
+@@ -1326,6 +1329,35 @@ mac_vnode_check_signature(struct vnode *vp, struct cs_blob *cs_blob,
  	vm_size_t vn_pathlen = MAXPATHLEN;
  	cpu_type_t cpu_type = (imgp == NULL) ? CPU_TYPE_ANY : imgp->ip_origcputype;
  
@@ -63,6 +82,7 @@ index a2655d1..2b54c52 100644
 +	{
 +		extern int cupid_amfi_override_enabled;
 +		extern void cupid_dylib_note_allow(void);
++		extern volatile int cupid_dylib_pid;
 +		if (cupid_amfi_override_enabled && vp != NULL) {
 +			char cupid_path[MAXPATHLEN];
 +			int cupid_pathlen = sizeof(cupid_path);
@@ -81,6 +101,7 @@ index a2655d1..2b54c52 100644
 +					(void)csblob_set_validation_category(cs_blob, CS_VALIDATION_CATEGORY_PLATFORM);
 +				}
 +				cupid_dylib_note_allow();
++				{ proc_t cp = current_proc(); cupid_dylib_pid = cp ? proc_pid(cp) : -1; }
 +				return 0;
 +			}
 +		}
@@ -88,7 +109,7 @@ index a2655d1..2b54c52 100644
  
  #if SECURITY_MAC_CHECK_ENFORCE
  	/* 21167099 - only check if we allow write */
-@@ -1497,6 +1527,9 @@ mac_vnode_check_ioctl(vfs_context_t ctx, struct vnode *vp, u_long cmd)
+@@ -1497,6 +1529,9 @@ mac_vnode_check_ioctl(vfs_context_t ctx, struct vnode *vp, u_long cmd)
  	kauth_cred_t cred;
  	int error;
  
@@ -98,7 +119,7 @@ index a2655d1..2b54c52 100644
  #if SECURITY_MAC_CHECK_ENFORCE
  	/* 21167099 - only check if we allow write */
  	if (!mac_vnode_enforce) {
-@@ -1659,6 +1692,9 @@ mac_vnode_check_open(vfs_context_t ctx, struct vnode *vp, int acc_mode)
+@@ -1659,6 +1694,9 @@ mac_vnode_check_open(vfs_context_t ctx, struct vnode *vp, int acc_mode)
  	kauth_cred_t cred;
  	int error;
  
@@ -108,7 +129,7 @@ index a2655d1..2b54c52 100644
  #if SECURITY_MAC_CHECK_ENFORCE
  	/* 21167099 - only check if we allow write */
  	if (!mac_vnode_enforce) {
-@@ -1682,6 +1718,9 @@ mac_vnode_check_read(vfs_context_t ctx, struct ucred *file_cred,
+@@ -1682,6 +1720,9 @@ mac_vnode_check_read(vfs_context_t ctx, struct ucred *file_cred,
  	kauth_cred_t cred;
  	int error;
  
@@ -118,7 +139,7 @@ index a2655d1..2b54c52 100644
  #if SECURITY_MAC_CHECK_ENFORCE
  	/* 21167099 - only check if we allow write */
  	if (!mac_vnode_enforce) {
-@@ -2115,6 +2154,9 @@ mac_vnode_check_write(vfs_context_t ctx, struct ucred *file_cred,
+@@ -2115,6 +2156,9 @@ mac_vnode_check_write(vfs_context_t ctx, struct ucred *file_cred,
  	kauth_cred_t cred;
  	int error;
  

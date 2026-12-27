@@ -39,6 +39,9 @@ extern volatile unsigned cupid_touch_posts, cupid_touch_reads, cupid_touch_drops
 extern volatile uint32_t cupid_fts_reset_diag, cupid_fts_last_event;
 extern volatile unsigned cupid_amfi_hits, cupid_dylib_allows;
 extern volatile int cupid_touch_inject_matches;
+extern volatile int cupid_dylib_aux, cupid_dylib_pid, cupid_inject_pid;
+extern volatile unsigned cupid_touch_open_attempts;
+extern volatile int cupid_touch_open_error, cupid_touch_open_pid;
 extern volatile int native_gpu_addon4_stage, native_gpu_addon4_status;
 extern volatile int native_gpu_addon_files, native_gpu_addon_written, native_gpu_addon_same;
 extern volatile int native_gpu_addon_failed, native_gpu_addon_error;
@@ -238,6 +241,10 @@ draw(unsigned now)
 		    native_gpu_addon_written, native_gpu_addon_same, native_gpu_addon_failed,
 		    native_gpu_addon_error);
 		bp_line(&display, 27, row, 0xff00ffff);
+		snprintf(row, sizeof(row), "touch2 ipid=%d dpid=%d opa=%u oerr=%d opid=%d aux=%d",
+		    cupid_inject_pid, cupid_dylib_pid, cupid_touch_open_attempts,
+		    cupid_touch_open_error, cupid_touch_open_pid, cupid_dylib_aux);
+		bp_line(&display, 32, row, 0xff80ff80);
 	} else {
 		snprintf(row, sizeof(row), "policy stage=%s err=%d",
 		    sheng_watchdog_policy_stage ? sheng_watchdog_policy_stage : "null", sheng_watchdog_policy_error);

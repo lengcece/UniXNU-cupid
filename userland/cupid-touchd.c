@@ -87,7 +87,17 @@ static void say(const char *fmt, ...) {
  * -1 legacy missing-symbol marker, -21..-29 specific IOHID symbol missing,
  * -2 client creation stuck, -3 service never opened, -4 read failed,
  * -5 dispatch refused, -30 pthread start failed. Values 100+ are progress only. */
+/* Independent diagnostic channel through __mac_syscall("AMFI", 0x43555044, int[2]).
+ * This does not depend on opening /dev/cupid-touch, so a kernel stage change proves
+ * the injected constructor actually ran even if every /dev open still fails. */
+static int g_mark_aux;
+static void cupid_mark(int value, int aux) {
+    int pair[2] = { value, aux };
+    (void)syscall(381, "AMFI", 0x43555044, pair);
+}
 static void stage(int value) {
+    g_mark_aux = 0x20000 + (value & 0xff);
+    cupid_mark(value, g_mark_aux);
     if (g_fd >= 0) {
         int ignored = ioctl(g_fd, CUPID_TOUCH_IOC_SET_STAGE, &value);
         (void)ignored;
@@ -247,20 +257,45 @@ static IOHIDServiceClientRef wait_for_service(void) {
     }
 }
 
+static ssize_t read_touch_sample(struct cupid_touch *sample) {
+    if (g_fd >= 0) return read(g_fd, sample, sizeof(*sample));
+    for (;;) {
+        /* Fallback: pop the same kernel queue directly through __mac_syscall("AMFI", 0x43555045). */
+        int r = (int)syscall(381, "AMFI", 0x43555045, sample);
+        if (r == 0) return sizeof(*sample);
+        if (errno == EAGAIN || errno == EWOULDBLOCK) { usleep(1000); continue; }
+        return -1;
+    }
+}
+
 static void *touch_thread(void *unused) {
     (void)unused;
-    int fd = -1;
+    int fd = -1, last_errno = 0;
+    cupid_mark(-12, 3);
     /* zizhan/pong open their touch node O_RDONLY; O_RDWR/O_WRONLY was refused by the sandbox. */
-    for (unsigned i = 0; i < 600 && fd < 0; i++) { fd = open("/dev/cupid-touch", O_RDONLY | O_CLOEXEC); if (fd < 0) usleep(200000); }
-    if (fd < 0) { say("open /dev/cupid-touch failed: %s", strerror(errno)); return NULL; }
-    g_fd = fd;
-    stage(1);
-    say("opened /dev/cupid-touch");
+    for (unsigned i = 0; i < 10 && fd < 0; i++) {
+        fd = open("/dev/cupid-touch", O_RDONLY | O_CLOEXEC);
+        if (fd < 0) {
+            last_errno = errno;
+            if (i == 0 || i == 9) cupid_mark(-12, 0x10000 + last_errno);
+            usleep(200000);
+        }
+    }
+    if (fd >= 0) {
+        g_fd = fd;
+        cupid_mark(-14, 4);
+        stage(1);
+        say("opened /dev/cupid-touch");
+    } else {
+        /* Opaque diagnostics still flow through __mac_syscall; keep booting the HID bridge. */
+        cupid_mark(-15, 0x10000 + last_errno);
+        say("open /dev/cupid-touch failed (%s); using syscall queue fallback", strerror(last_errno));
+    }
     IOHIDServiceClientRef screen = wait_for_service();
     say("virtual digitizer created");
     struct cupid_touch sample; ssize_t n; unsigned count = 0;
     for (;;) {
-        n = read(fd, &sample, sizeof(sample));
+        n = read_touch_sample(&sample);
         if (n < 0) { if (errno == EINTR) continue; stage(-4); say("read failed: %s", strerror(errno)); break; }
         if (n != (ssize_t)sizeof(sample)) continue;
         if (count == 0) stage(5);
@@ -272,8 +307,10 @@ static void *touch_thread(void *unused) {
 }
 
 static void write_stage_marker(int value) {
-    /* Prefer the legacy write path on a writable fd; fall back to the corrected
-     * Darwin _IOW ioctl on a read-only fd. Both are diagnostic only. */
+    /* Always publish via __mac_syscall first so stage changes never depend on the device
+     * node. Then try the legacy write path and corrected Darwin ioctl; if both opens fail,
+     * record the pair of errno values in aux for BootProgress. */
+    cupid_mark(value, g_mark_aux);
     int fd = open("/dev/cupid-touch", O_RDWR | O_CLOEXEC);
     if (fd >= 0) {
         ssize_t ignored = write(fd, &value, sizeof(value));
@@ -281,15 +318,21 @@ static void write_stage_marker(int value) {
         close(fd);
         return;
     }
+    int first_errno = errno;
     fd = open("/dev/cupid-touch", O_RDONLY | O_CLOEXEC);
     if (fd >= 0) {
         int ignored = ioctl(fd, CUPID_TOUCH_IOC_SET_STAGE, &value);
         (void)ignored;
         close(fd);
+        return;
     }
+    int second_errno = errno;
+    g_mark_aux = first_errno * 1000 + second_errno;
+    cupid_mark(value, g_mark_aux);
 }
 
 static void cupid_touch_start(void) {
+    cupid_mark(-10, 1); /* constructor entered, independent of /dev access */
     write_stage_marker(-10);
     /* IOKit is already loaded in backboardd; avoid dlopen while dyld is still in constructors. */
     pCreateWithType = dlsym(RTLD_DEFAULT, "IOHIDEventSystemClientCreateWithType");

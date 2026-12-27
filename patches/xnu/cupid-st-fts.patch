@@ -1,26 +1,16 @@
+diff --git a/bsd/conf/files b/bsd/conf/files
+index 60d8aa6..b9cd395 100644
 --- a/bsd/conf/files
 +++ b/bsd/conf/files
-@@ -624,3 +624,5 @@
+@@ -624,3 +624,5 @@ bsd/skywalk/packet/packet_kern.c		optional skywalk bound-checks
  bsd/skywalk/packet/pbufpool.c			optional skywalk bound-checks
  bsd/skywalk/packet/pbufpool_kern.c		optional skywalk bound-checks
  bsd/dev/cpu_copy_in_cksum_gen.c			optional skywalk bound-checks
 +bsd/dev/cupid_fts.c				standard
 +bsd/dev/cupid_input.c			standard
---- a/bsd/kern/bsd_init.c
-+++ b/bsd/kern/bsd_init.c
-@@ -1076,6 +1076,12 @@
- 	check_for_failure_injection(XNU_STAGE_BSD_INIT_END);
- #endif
- 
-+	/* cupid: ST FTS SPI touch is inert unless boot-arg cupid_touch=1 and the ADT carries
-+	 * /arm-io/cupid-touch; the call returns at once otherwise. */
-+	{
-+		extern void cupid_fts_init(void);
-+		cupid_fts_init();
-+	}
- 	bsd_init_kprintf("done\n");
- }
- 
+diff --git a/bsd/dev/cupid_fts.c b/bsd/dev/cupid_fts.c
+new file mode 100644
+index 0000000..5d7d5fc
 --- /dev/null
 +++ b/bsd/dev/cupid_fts.c
 @@ -0,0 +1,1409 @@
@@ -1433,9 +1423,12 @@
 +	}
 +}
 +
+diff --git a/bsd/dev/cupid_input.c b/bsd/dev/cupid_input.c
+new file mode 100644
+index 0000000..55dd8df
 --- /dev/null
 +++ b/bsd/dev/cupid_input.c
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,160 @@
 +/* Blocking touch queue, adapted from the earlier redwood_input.c (APSL 2.0).
 + * Real Goodix and PMIC producers have separate queues and prerequisite gates. */
 +#include <pexpert/arm64/board_config.h>
@@ -1450,6 +1443,7 @@
 +#include <sys/systm.h>
 +#include <sys/uio.h>
 +#include <sys/vnode.h>
++#include <libkern/copyio.h>
 +
 +#define QUEUE_SIZE 512
 +static LCK_GRP_DECLARE(touch_group,"cupid-touch");
@@ -1467,6 +1461,24 @@
 +volatile unsigned cupid_touch_posts, cupid_touch_reads, cupid_touch_drops, cupid_touch_unlock_swipes;
 +volatile uint32_t cupid_fts_reset_diag, cupid_fts_last_event;
 +volatile unsigned cupid_amfi_hits, cupid_dylib_allows;
++volatile int cupid_dylib_aux, cupid_dylib_pid = -1, cupid_inject_pid = -1;
++volatile unsigned cupid_touch_open_attempts;
++volatile int cupid_touch_open_error = -999, cupid_touch_open_pid = -1;
++
++/* Non-blocking queue pop for the __mac_syscall fallback path. Allows the injected
++ * dylib to receive real FTS samples even if the sandbox ever hides /dev/cupid-touch. */
++int
++cupid_touch_pop_to_user(user_addr_t uaddr)
++{
++    struct input_queue *q=&queues[0];
++    struct cupid_touch sample;
++    lck_mtx_lock(&touch_lock);
++    if (q->head==q->tail) { lck_mtx_unlock(&touch_lock); return EAGAIN; }
++    sample=q->samples[q->head++%QUEUE_SIZE];
++    __atomic_add_fetch(&cupid_touch_reads,1,__ATOMIC_RELAXED);
++    lck_mtx_unlock(&touch_lock);
++    return copyout(&sample,sizeof(sample),uaddr);
++}
 +
 +void
 +cupid_touch_post(uint32_t type,uint32_t finger,uint32_t x,uint32_t y)
@@ -1486,10 +1498,13 @@
 +static int
 +touch_open(dev_t dev,int flags,__unused int kind,__unused struct proc *p)
 +{
-+    if (minor(dev)>1) return ENXIO;
++    cupid_touch_open_attempts++;
++    cupid_touch_open_pid = p ? proc_pid(p) : -1;
++    if (minor(dev)>1) { cupid_touch_open_error = ENXIO; return ENXIO; }
 +    struct input_queue *q=&queues[minor(dev)];
 +    lck_mtx_lock(&touch_lock);
 +    int error=q->opened?EBUSY:0;
++    cupid_touch_open_error = error;
 +    if (!error) {q->opened=true;q->head=q->tail;if (minor(dev)==0) cupid_touch_opened=1;}
 +    lck_mtx_unlock(&touch_lock);
 +    return error;
@@ -1574,6 +1589,26 @@
 +bool cupid_touch_device_ready(void) {return input_ready(0,"cupid-touch");}
 +bool cupid_buttons_device_ready(void) {return input_ready(1,"cupid-buttons");}
 +
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index ffe7ce0..d01bf2a 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1076,6 +1076,12 @@ bsd_init(void)
+ 	check_for_failure_injection(XNU_STAGE_BSD_INIT_END);
+ #endif
+ 
++	/* cupid: ST FTS SPI touch is inert unless boot-arg cupid_touch=1 and the ADT carries
++	 * /arm-io/cupid-touch; the call returns at once otherwise. */
++	{
++		extern void cupid_fts_init(void);
++		cupid_fts_init();
++	}
+ 	bsd_init_kprintf("done\n");
+ }
+ 
+diff --git a/bsd/sys/cupid_input.h b/bsd/sys/cupid_input.h
+new file mode 100644
+index 0000000..b560571
 --- /dev/null
 +++ b/bsd/sys/cupid_input.h
 @@ -0,0 +1,28 @@

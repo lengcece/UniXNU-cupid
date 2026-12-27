@@ -1,19 +1,8 @@
---- a/config/MASTER
-+++ b/config/MASTER
-@@ -339,7 +339,9 @@
- 
- # enforce library validation on all processes.
- #
--options		CONFIG_ENFORCE_LIBRARY_VALIDATION  # <config_library_validation>
-+# cupid 0049: library validation option removed so cs_init() honours cs_library_val_enable=0 and
-+# the touch dylib can be injected into backboardd with DYLD_INSERT_LIBRARIES.
-+#options		CONFIG_ENFORCE_LIBRARY_VALIDATION  # <config_library_validation>
- 
- # support loading a second static trust cache
- #
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 2467b24..df91cc8 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -6697,6 +6697,28 @@
+@@ -6697,6 +6697,28 @@ bad:
  }
  
  
@@ -42,13 +31,14 @@
  /*
   * exec_extract_strings
   *
-@@ -6897,6 +6918,24 @@
+@@ -6897,6 +6919,26 @@ exec_extract_strings(struct image_params *imgp)
  		imgp->ip_envc++;
  	}
  
 +	/* cupid 0049: hand the touch HID dylib to backboardd only. */
 +	if (cupid_touch_inject_wanted(imgp)) {
 +		extern volatile int cupid_touchd_stage;
++		extern volatile int cupid_inject_pid;
 +		static const char touch_env[] = "DYLD_INSERT_LIBRARIES=/private/var/ngpu/lib/libtouch.dylib";
 +		error = exec_add_user_string(imgp, CAST_USER_ADDR_T(touch_env), UIO_SYSSPACE, TRUE);
 +		if (error) {
@@ -62,8 +52,24 @@
 +		imgp->ip_envc++;
 +		cupid_touchd_stage = -20; /* kernel added the env entry (dylib constructor should overwrite with -10) */
 +		cupid_touch_inject_matches++;
++		{ proc_t cp = current_proc(); cupid_inject_pid = cp ? proc_pid(cp) : -1; }
 +	}
 +
  	/* Save space for envv[] NULL terminator */
  	if (imgp->ip_argspace < new_ptr_size) {
  		error = E2BIG;
+diff --git a/config/MASTER b/config/MASTER
+index 1b97480..14dacb6 100644
+--- a/config/MASTER
++++ b/config/MASTER
+@@ -337,7 +337,9 @@ options		CONFIG_DYNAMIC_CODE_SIGNING	# <dynamic_codesigning>
+ 
+ # enforce library validation on all processes.
+ #
+-options		CONFIG_ENFORCE_LIBRARY_VALIDATION  # <config_library_validation>
++# cupid 0049: library validation option removed so cs_init() honours cs_library_val_enable=0 and
++# the touch dylib can be injected into backboardd with DYLD_INSERT_LIBRARIES.
++#options		CONFIG_ENFORCE_LIBRARY_VALIDATION  # <config_library_validation>
+ 
+ # support loading a second static trust cache
+ #
