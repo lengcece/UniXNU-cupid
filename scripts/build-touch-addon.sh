@@ -17,18 +17,21 @@ rm -rf "$WORK"; mkdir -p "$WORK"
 SDK=$(xcrun --sdk iphoneos --show-sdk-path)
 
 # Standalone daemon (primary path), started by the launchd cache job org.cupid.touchd.
-xcrun --sdk iphoneos clang -target arm64-apple-ios18.0 -isysroot "$SDK" -O2 -Wall -Wextra \
+xcrun --sdk iphoneos clang -target arm64e-apple-ios18.0 -isysroot "$SDK" -O2 -Wall -Wextra \
   -framework CoreFoundation -framework IOKit \
   "$DEVICE/userland/cupid-touchd.c" -o "$WORK/cupid-touchd"
 codesign --force --sign - --pagesize 4096 --entitlements "$DEVICE/userland/cupid-touchd.entitlements" "$WORK/cupid-touchd"
 codesign --verify --strict "$WORK/cupid-touchd"
 
-# Fallback dylib (not loaded while cupid_touch_inject is absent).
-xcrun --sdk iphoneos clang -target arm64-apple-ios18.0 -isysroot "$SDK" -O2 -Wall -Wextra \
+# Fallback dylib (not loaded while cupid_touch_inject is absent). Build arm64e like pong's
+# injected UI dylib so iOS 27's arm64e backboardd accepts the slice.
+xcrun --sdk iphoneos clang -target arm64e-apple-ios18.0 -isysroot "$SDK" -O2 -Wall -Wextra \
   -dynamiclib -DCUPID_TOUCH_DYLIB \
   -framework CoreFoundation -framework IOKit \
   "$DEVICE/userland/cupid-touchd.c" -o "$WORK/libtouch.dylib"
-codesign --force --sign - --pagesize 4096 --entitlements "$DEVICE/userland/cupid-touchd.entitlements" "$WORK/libtouch.dylib"
+# The injected dylib runs inside backboardd, which already owns the HID entitlements;
+# pong signs its injected UI dylib without a separate entitlement blob.
+codesign --force --sign - --pagesize 4096 "$WORK/libtouch.dylib"
 codesign --verify --strict "$WORK/libtouch.dylib"
 
 # Add DYLD_INSERT_LIBRARIES to the cached com.apple.backboardd job. launchd builds the job
