@@ -130,3 +130,14 @@ cupid-st-fts.patch
 # cupid 0053: record the syscall ring of the injected backboardd pid so BootProgress shows whether
 # dyld/backboardd is looping, blocked, or never scheduled after the libtouch signature check.
 0053-cupid-dyld-syscall-ring.patch
+
+# cupid early console ring: captures every _cnputc byte (before the boot-progress
+# early return, so boot-progress=1 still reaches the ring) and exposes a cursor
+# reader API used by the USB CDC-ACM console worker.
+cupid-early-console.patch
+
+# cupid 0054: kernel USB CDC-ACM console worker on DWC3 0xa600000 + apps SMMU
+# stream 0 bypass (SM8450/cupid hardware, ported from the working K60 SM8475
+# usblog/PongUsb path). Streams the console ring and BootProgress [cupid-diag]
+# lines (touch/touch2/exit/dlog/sysc/watch) over USB; default on, cupid_usblog=0 off.
+0054-cupid-usblog.patch

@@ -53,6 +53,11 @@ extern volatile int native_gpu_addon_files, native_gpu_addon_written, native_gpu
 extern volatile int native_gpu_addon_failed, native_gpu_addon_error;
 /* Implemented in CupidLegacyDisplayProbe.cpp; weak no-op in generated display stubs. */
 extern void native_legacy_status_rows(char *row1, char *row2, unsigned cap);
+/* serial_console.c (cupid-early-console.patch): append text to the kernel console
+ * ring without drawing it on the panel, so the USB CDC console streams the same
+ * touch/exit/dlog/sysc/watch diagnostics without photographs. */
+extern void cupid_console_ring_puts(const char *text);
+extern int cupid_console_ring_panicked(void);
 
 /* Adreno 730 bring-up entries, normally compiled into build/adreno740/libAdreno740.a. These weak fallback
  * definitions keep the boot-progress archive linkable when the GPU archive is dropped; the strong probe
@@ -301,6 +306,60 @@ draw(unsigned now)
 	}
 }
 
+/*
+ * Append a compact [cupid-diag] snapshot to the console ring once per monitor
+ * tick (1 s).  The USB CDC-ACM worker drains the same ring, so the host sees
+ * live touch/exit/dlog/sysc/watch values over the COM port instead of relying
+ * on photographs of the progress page.  This never touches the framebuffer.
+ */
+static void
+usb_diag(unsigned now)
+{
+	char line[512];
+	char ex_name[21], wlog[96];
+	unsigned sc, sb;
+	int ci;
+
+	if (touch_progress < 0) {
+		uint32_t touch_value = 0;
+		touch_progress = PE_parse_boot_argn("cupid_touch", &touch_value, sizeof(touch_value)) && touch_value != 0;
+	}
+	snprintf(line, sizeof(line),
+	    "[cupid-diag t=%u] touch fts=%d open=%d rd=%u post=%u drop=%u sw=%u st=%d inj=%d amfi=%u dyl=%u rst=%u ev=%u\n",
+	    now, cupid_touch_fts_state, cupid_touch_opened, cupid_touch_reads, cupid_touch_posts,
+	    cupid_touch_drops, cupid_touch_unlock_swipes, cupid_touchd_stage, cupid_touch_inject_matches,
+	    cupid_amfi_hits, cupid_dylib_allows, cupid_fts_reset_diag, cupid_fts_last_event);
+	cupid_console_ring_puts(line);
+	for (ci = 0; ci < 20 && cupid_exit_name[ci]; ci++) {
+		ex_name[ci] = cupid_exit_name[ci];
+	}
+	ex_name[ci] = 0;
+	for (ci = 0; ci < 95 && cupid_wlog_text[ci]; ci++) {
+		wlog[ci] = cupid_wlog_text[ci];
+	}
+	wlog[ci] = 0;
+	snprintf(line, sizeof(line),
+	    "[cupid-diag] touch2 ipid=%d dpid=%d opa=%u oerr=%d opid=%d aux=%d | exit pid=%d rv=0x%x n=%d %.16s | dlog pid=%d n=%d %.92s\n",
+	    cupid_inject_pid, cupid_dylib_pid, cupid_touch_open_attempts,
+	    cupid_touch_open_error, cupid_touch_open_pid, cupid_dylib_aux,
+	    cupid_exit_pid, (unsigned)cupid_exit_status, cupid_exit_count, ex_name,
+	    cupid_wlog_pid, cupid_wlog_count, wlog);
+	cupid_console_ring_puts(line);
+	sc = cupid_sys_count;
+	sb = sc > 8 ? sc - 8 : 0;
+	snprintf(line, sizeof(line),
+	    "[cupid-diag] sysc n=%u r=%u,%u,%u,%u,%u,%u,%u,%u | watch t=%us pid=%d %.24s: %.56s | panic=%d\n",
+	    sc, cupid_sys_ring[sb & 7], cupid_sys_ring[(sb + 1) & 7],
+	    cupid_sys_ring[(sb + 2) & 7], cupid_sys_ring[(sb + 3) & 7],
+	    cupid_sys_ring[(sb + 4) & 7], cupid_sys_ring[(sb + 5) & 7],
+	    cupid_sys_ring[(sb + 6) & 7], cupid_sys_ring[(sb + 7) & 7],
+	    state.watch.seconds, state.watch.pid,
+	    state.watch.name[0] ? state.watch.name : "-",
+	    state.watch.text[0] ? state.watch.text : "(no watched process event yet)",
+	    cupid_console_ring_panicked());
+	cupid_console_ring_puts(line);
+}
+
 static void
 monitor(void *arg, wait_result_t result)
 {
@@ -317,6 +376,7 @@ monitor(void *arg, wait_result_t result)
 		}
 		draw(seconds());
 		release();
+		usb_diag(seconds());
 	}
 }
 
