@@ -9,10 +9,10 @@ index b9cd395..4ad3411 100644
 +bsd/dev/cupid_usblog.c			standard
 diff --git a/bsd/dev/cupid_usblog.c b/bsd/dev/cupid_usblog.c
 new file mode 100644
-index 0000000..9981ae5
+index 0000000..7ca83d6
 --- /dev/null
 +++ b/bsd/dev/cupid_usblog.c
-@@ -0,0 +1,1278 @@
+@@ -0,0 +1,1352 @@
 +/*
 + * Cupid (xiaomi12, SM8450): USB kernel log channel, full CDC-ACM console
 + * (boot-arg cupid_usblog=0 off; absent or nonzero = full CDC console).
@@ -131,6 +131,13 @@ index 0000000..9981ae5
 +static void smmu_dump_state(void);
 +
 +static int cupid_usblog_mode = -1;        /* -1: init not run yet */
++/* BootProgressCupid.c reads these for its 1 s [cupid-diag] line so a
++ * USB failure is still identifiable from one screen photo: low bits are
++ * the last reached milestone (1 entry, 2 SMMU ready, 3 GCC powered,
++ * 4 SMMU stream-0 installed, 5 running); bit 8 means the worker exited. */
++volatile uint32_t cupid_usb_stage = 0;
++volatile uint32_t cupid_usb_detail = 0;
++static void ud_sleep_ms(unsigned ms);
 +
 +static uint32_t
 +usb_rd(vm_offset_t base, uint32_t off)
@@ -145,6 +152,70 @@ index 0000000..9981ae5
 +{
 +	*(volatile uint32_t *)(base + off) = v;
 +	__asm__ volatile ("dsb sy" ::: "memory");
++}
++
++/* Request the USB30 GDSC and bus clocks directly if ABL/UEFI left them
++ * collapsed (the PongUsbPhy sequence: clear GDSC bit0, set CBCR bit0 on each
++ * branch, wait for GDSC bit31 / CBCR bit31 clear, deassert usb2 phy reset).
++ * No RPMh/PMIC vote here: the bootloader already leaves the rails up. */
++static int
++usb_power_up(vm_offset_t gcc)
++{
++	uint32_t v, w;
++	int i, t;
++
++	cupid_usb_stage = 2;
++	v = usb_rd(gcc, GCC_USB30_PRIM_GDSCR);
++	cupid_usb_detail = v;
++	printf("CUPID USBLOG: GCC pre-power GDSC 0x%08x\n", v);
++	if (!(v & (1u << 31))) {
++		usb_wr(gcc, GCC_USB30_PRIM_GDSCR, v & ~1u);
++		for (i = 0; i < 200; i++) {
++			v = usb_rd(gcc, GCC_USB30_PRIM_GDSCR);
++			if (v & (1u << 31)) break;
++			ud_sleep_ms(1);
++		}
++		cupid_usb_detail = v;
++		printf("CUPID USBLOG: GDSC usb30_prim power request -> 0x%08x after %d ms (%s)\n",
++		    v, i, (v & (1u << 31)) ? "on" : "FAIL");
++		if (!(v & (1u << 31))) return 0;
++	}
++	for (unsigned c = 0; c < sizeof(usb_cbcr) / sizeof(usb_cbcr[0]); c++) {
++		v = usb_rd(gcc, usb_cbcr[c].off);
++		if ((v & CBCR_CLK_OFF) || !(v & 1u)) {
++			usb_wr(gcc, usb_cbcr[c].off, v | 1u);
++			w = v;
++			int ok = 0;
++			for (t = 0; t < 200; t++) {
++				w = usb_rd(gcc, usb_cbcr[c].off);
++				if ((w & 1u) && !(w & CBCR_CLK_OFF)) { ok = 1; break; }
++				ud_sleep_ms(1);
++			}
++			cupid_usb_detail = w;
++			printf("CUPID USBLOG: clk %-11s 0x%08x -> 0x%08x (%s)\n",
++			    usb_cbcr[c].name, v, w, ok ? "on" : "FAIL");
++			if (!ok) return 0;
++		}
++	}
++	v = usb_rd(gcc, 0x22000);	/* gcc_usb2_phy_reset (PongUsbPhy Usb2PhyReset) */
++	if (v & 1u) {
++		printf("CUPID USBLOG: usb2 phy reset asserted (0x%08x); deasserting\n", v);
++		usb_wr(gcc, 0x22000, v & ~1u);
++		ud_sleep_ms(1);
++		v = usb_rd(gcc, 0x22000);
++		if (v & 1u) {
++			cupid_usb_detail = v;
++			printf("CUPID USBLOG: usb2 phy reset still asserted (0x%08x)\n", v);
++			return 0;
++		}
++	}
++	v = usb_rd(gcc, usb_cbcr[0].off);
++	w = usb_rd(gcc, usb_cbcr[3].off);
++	cupid_usb_detail = v;
++	printf("CUPID USBLOG: GCC post-power GDSC 0x%08x master 0x%08x cfg-noc 0x%08x\n",
++	    usb_rd(gcc, GCC_USB30_PRIM_GDSCR), v, w);
++	return ((usb_rd(gcc, GCC_USB30_PRIM_GDSCR) & (1u << 31)) &&
++	    !(v & CBCR_CLK_OFF) && !(w & CBCR_CLK_OFF)) ? 1 : 0;
 +}
 +
 +static int
@@ -634,6 +705,7 @@ index 0000000..9981ae5
 +static void
 +ud_worker_exit(void)
 +{
++	cupid_usb_stage |= 0x100;
 +	thread_terminate_self();
 +	thread_block(THREAD_CONTINUE_NULL);
 +	/* not reached */
@@ -1096,7 +1168,8 @@ index 0000000..9981ae5
 +{
 +	uint64_t deadline;
 +
-+	us = 2; printf("CUPID USBLOG: worker entry\n");
++	us = 2; cupid_usb_stage = 1; cupid_usb_detail = 0;
++	printf("CUPID USBLOG: worker entry\n");
 +	{ thread_t t; if(kernel_thread_start(ud_hb,NULL,&t)==KERN_SUCCESS) thread_deallocate(t); }
 +
 +	/* Read-only hardware probe first: its lines land in the console ring
@@ -1122,21 +1195,22 @@ index 0000000..9981ae5
 +		ud_worker_exit();
 +	}
 +	printf("CUPID USBLOG: UFS SMMU ready after %u ms\n", waited * 500);
++	cupid_usb_stage = 2;
++	cupid_usb_detail = waited * 500;
 +
-+	/* Same gate as the probe: never touch a gated DWC3 block. */
++	/* Power gate: if ABL/UEFI left GDSC/clocks collapsed, request them
++	 * directly (PongUsbPhy sequence) before the first DWC3 access. */
 +	vm_offset_t gcc = ml_io_map(GCC_PA, GCC_SIZE);
 +	if (gcc == 0) {
 +		printf("CUPID USBLOG: GCC map failed; gadget not started\n");
 +		ud_worker_exit();
 +	}
-+	uint32_t gdscr = usb_rd(gcc, GCC_USB30_PRIM_GDSCR);
-+	uint32_t master = usb_rd(gcc, usb_cbcr[0].off);
-+	uint32_t cfg_noc = usb_rd(gcc, usb_cbcr[3].off);
-+	if (!(gdscr & (1u << 31)) || (master & CBCR_CLK_OFF) || (cfg_noc & CBCR_CLK_OFF)) {
-+		printf("CUPID USBLOG: controller unpowered or unclocked (GDSC 0x%08x master 0x%08x cfg-noc 0x%08x); gadget not started\n",
-+		    gdscr, master, cfg_noc);
++	if (!usb_power_up(gcc)) {
++		printf("CUPID USBLOG: controller unpowered or unclocked (detail 0x%08x); gadget not started\n",
++		    cupid_usb_detail);
 +		ud_worker_exit();
 +	}
++	cupid_usb_stage = 3;
 +	ud.dwc = ml_io_map(DWC3_PA, DWC3_SIZE);
 +	if (ud.dwc == 0) {
 +		printf("CUPID USBLOG: DWC3 map failed; gadget not started\n");
@@ -1192,7 +1266,7 @@ index 0000000..9981ae5
 +		printf("CUPID USBLOG: SMMU context unavailable; gadget not started\n");
 +		ud_worker_exit();
 +	}
-+	us = 3;
++	us = 3; cupid_usb_stage = 4;
 +
 +	/* Device controller soft reset (PHY and global setup stay as ABL left them). */
 +	dwc_wr(DCTL, DCTL_CSFTRST);
@@ -1248,7 +1322,7 @@ index 0000000..9981ae5
 +	}
 +	printf("CUPID USBLOG: running (DSTS 0x%08x after %d ms), DMA at 0x%llx\n", dwc_rd(DSTS), i, ud.dma_pa);
 +	ud.started = true;
-+	us = 4;
++	us = 4; cupid_usb_stage = 5; cupid_usb_detail = dwc_rd(DSTS);
 +
 +	unsigned idle_loops = 0;
 +	int phy_hint = 0;

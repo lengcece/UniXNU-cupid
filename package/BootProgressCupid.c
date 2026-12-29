@@ -58,6 +58,7 @@ extern void native_legacy_status_rows(char *row1, char *row2, unsigned cap);
  * touch/exit/dlog/sysc/watch diagnostics without photographs. */
 extern void cupid_console_ring_puts(const char *text);
 extern int cupid_console_ring_panicked(void);
+extern volatile uint32_t cupid_usb_stage, cupid_usb_detail;
 
 /* Adreno 730 bring-up entries, normally compiled into build/adreno740/libAdreno740.a. These weak fallback
  * definitions keep the boot-progress archive linkable when the GPU archive is dropped; the strong probe
@@ -348,7 +349,7 @@ usb_diag(unsigned now)
 	sc = cupid_sys_count;
 	sb = sc > 8 ? sc - 8 : 0;
 	snprintf(line, sizeof(line),
-	    "[cupid-diag] sysc n=%u r=%u,%u,%u,%u,%u,%u,%u,%u | watch t=%us pid=%d %.24s: %.56s | panic=%d\n",
+	    "[cupid-diag] sysc n=%u r=%u,%u,%u,%u,%u,%u,%u,%u | watch t=%us pid=%d %.24s: %.56s | panic=%d | usb=%u/%08x\n",
 	    sc, cupid_sys_ring[sb & 7], cupid_sys_ring[(sb + 1) & 7],
 	    cupid_sys_ring[(sb + 2) & 7], cupid_sys_ring[(sb + 3) & 7],
 	    cupid_sys_ring[(sb + 4) & 7], cupid_sys_ring[(sb + 5) & 7],
@@ -356,7 +357,8 @@ usb_diag(unsigned now)
 	    state.watch.seconds, state.watch.pid,
 	    state.watch.name[0] ? state.watch.name : "-",
 	    state.watch.text[0] ? state.watch.text : "(no watched process event yet)",
-	    cupid_console_ring_panicked());
+	    cupid_console_ring_panicked(),
+	    cupid_usb_stage, cupid_usb_detail);
 	cupid_console_ring_puts(line);
 }
 
