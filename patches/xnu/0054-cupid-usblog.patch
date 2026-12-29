@@ -9,10 +9,10 @@ index b9cd395..4ad3411 100644
 +bsd/dev/cupid_usblog.c			standard
 diff --git a/bsd/dev/cupid_usblog.c b/bsd/dev/cupid_usblog.c
 new file mode 100644
-index 0000000..7ca83d6
+index 0000000..3333ad0
 --- /dev/null
 +++ b/bsd/dev/cupid_usblog.c
-@@ -0,0 +1,1352 @@
+@@ -0,0 +1,1366 @@
 +/*
 + * Cupid (xiaomi12, SM8450): USB kernel log channel, full CDC-ACM console
 + * (boot-arg cupid_usblog=0 off; absent or nonzero = full CDC console).
@@ -1160,8 +1160,22 @@ index 0000000..7ca83d6
 + * 4=running. Not a state machine, just breadcrumbs for the frozen frame.
 + */
 +static volatile int us;
-+static void ud_hb(void *a __unused, wait_result_t w __unused){int c;for(;;){uint64_t d;printf("CUPID USBLOG: st=%d ev=%u cfg=%d dtr=%d fl=%d panic=%d
-+",us,ud.events,ud.configured,ud.dtr,ud.failed,cupid_console_ring_panicked());clock_interval_to_deadline(2000,NSEC_PER_MSEC,&d);(void)assert_wait_deadline(&c,THREAD_UNINT,d);thread_block(THREAD_CONTINUE_NULL);}}
++static void
++ud_hb(void *a __unused, wait_result_t w __unused)
++{
++	int c;
++
++	for (;;) {
++		uint64_t d;
++
++		printf("CUPID USBLOG: st=%d ev=%u cfg=%d dtr=%d fl=%d panic=%d\n",
++		    us, ud.events, ud.configured, ud.dtr, ud.failed,
++		    cupid_console_ring_panicked());
++		clock_interval_to_deadline(2000, NSEC_PER_MSEC, &d);
++		(void)assert_wait_deadline(&c, THREAD_UNINT, d);
++		thread_block(THREAD_CONTINUE_NULL);
++	}
++}
 +
 +static void
 +ud_worker(void *arg __unused, wait_result_t wr __unused)
