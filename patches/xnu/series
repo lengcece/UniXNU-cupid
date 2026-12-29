@@ -126,3 +126,7 @@ cupid-st-fts.patch
 # retain the last dyld/AMFI/libtouch line written to fd 1/2 so BootProgress can show the real
 # error instead of only dyl=1/st=-20.
 0052-cupid-dyld-exit-log.patch
+
+# cupid 0053: record the syscall ring of the injected backboardd pid so BootProgress shows whether
+# dyld/backboardd is looping, blocked, or never scheduled after the libtouch signature check.
+0053-cupid-dyld-syscall-ring.patch

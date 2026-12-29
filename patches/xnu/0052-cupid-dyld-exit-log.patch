@@ -64,18 +64,20 @@ index edac75b..c62e2ab 100644
 +volatile int cupid_wlog_len = 0;
 +volatile char cupid_wlog_text[104] = {0};
 +static void
-+cupid_capture_write_log(int pid, const char *kbuf, size_t n)
++cupid_capture_write_log(int pid, const char *kbuf, size_t n, int force)
 +{
 +	static const char * const keys[] = {
 +		"dyld", "libtouch", "Library", "library", "signature",
 +		"AMFI", "amfi", "not supported", "bind", "symbol",
 +		"abort", "fatal", "Fatal", "ERROR", "error"
 +	};
-+	int hit = 0;
-+	for (unsigned k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
-+		if (strnstr(kbuf, keys[k], n) != NULL) {
-+			hit = 1;
-+			break;
++	int hit = force;
++	if (!hit) {
++		for (unsigned k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
++			if (strnstr(kbuf, keys[k], n) != NULL) {
++				hit = 1;
++				break;
++			}
 +		}
 +	}
 +	if (!hit) {
@@ -116,7 +118,9 @@ index edac75b..c62e2ab 100644
 +		size_t want = (nbyte < sizeof(kbuf) - 1) ? (size_t)nbyte : sizeof(kbuf) - 1;
 +		if (copyin(buf, kbuf, want) == 0) {
 +			kbuf[want] = '\0';
-+			cupid_capture_write_log(p->p_pid, kbuf, want);
++			int force = (p->p_pid == cupid_inject_pid ||
++			    (p->p_comm != NULL && strncmp(p->p_comm, "backboardd", 10) == 0));
++			cupid_capture_write_log(p->p_pid, kbuf, want, force);
 +		}
 +	}
 +

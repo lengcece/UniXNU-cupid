@@ -1,0 +1,30 @@
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -41,6 +41,10 @@
+ extern void dtrace_systrace_syscall_return(unsigned short, int, int *);
+ #endif  /* CONFIG_DTRACE */
+ 
++/* cupid 0053: syscall ring for the injected backboardd pid (diagnostic only). */
++volatile unsigned cupid_sys_count = 0;
++volatile unsigned short cupid_sys_ring[8] = {0};
++
+ extern void
+ unix_syscall(struct arm_saved_state * regs, thread_t thread_act, struct proc * proc);
+ 
+@@ -102,6 +106,15 @@
+ 
+ 	code = arm_get_syscall_number(state);
+ 
++	/* cupid 0053: record the syscall sequence of the injected backboardd process. */
++	{
++		extern volatile int cupid_inject_pid;
++		if (cupid_inject_pid > 0 && proc_pid(proc) == cupid_inject_pid) {
++			cupid_sys_ring[cupid_sys_count & 7] = (unsigned short)code;
++			cupid_sys_count++;
++		}
++	}
++
+ #define unix_syscall_kprintf(x...)      /* kprintf("unix_syscall: " x) */
+ 
+ 	if (kdebug_enable && !code_is_kdebug_trace(code)) {

@@ -44,6 +44,8 @@ extern volatile int cupid_exit_pid, cupid_exit_status, cupid_exit_count, cupid_e
 extern volatile char cupid_exit_name[20];
 extern volatile int cupid_wlog_pid, cupid_wlog_count, cupid_wlog_len;
 extern volatile char cupid_wlog_text[104];
+extern volatile unsigned cupid_sys_count;
+extern volatile unsigned short cupid_sys_ring[8];
 extern volatile unsigned cupid_touch_open_attempts;
 extern volatile int cupid_touch_open_error, cupid_touch_open_pid;
 extern volatile int native_gpu_addon4_stage, native_gpu_addon4_status;
@@ -262,6 +264,17 @@ draw(unsigned now)
 			snprintf(row, sizeof(row), "dlog pid=%d n=%d %.92s",
 			    cupid_wlog_pid, cupid_wlog_count, wlog);
 			bp_line(&display, 34, row, 0xffff8080);
+			{
+				unsigned sc = cupid_sys_count;
+				unsigned sb = sc > 8 ? sc - 8 : 0;
+				snprintf(row, sizeof(row), "sysc n=%u r=%u,%u,%u,%u,%u,%u,%u,%u",
+				    sc,
+				    cupid_sys_ring[sb & 7], cupid_sys_ring[(sb + 1) & 7],
+				    cupid_sys_ring[(sb + 2) & 7], cupid_sys_ring[(sb + 3) & 7],
+				    cupid_sys_ring[(sb + 4) & 7], cupid_sys_ring[(sb + 5) & 7],
+				    cupid_sys_ring[(sb + 6) & 7], cupid_sys_ring[(sb + 7) & 7]);
+				bp_line(&display, 35, row, 0xffffffff);
+			}
 		}
 	} else {
 		snprintf(row, sizeof(row), "policy stage=%s err=%d",
