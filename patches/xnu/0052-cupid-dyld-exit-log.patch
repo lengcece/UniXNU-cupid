@@ -1,0 +1,125 @@
+diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+index fbd08d8..95609ca 100644
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -1638,6 +1638,38 @@ exit1_internal(proc_t p, int rv, int *retval, boolean_t thread_can_terminate, bo
+ /*
+  * NOTE: exit_with_reason drops a reference on the passed exit_reason
+  */
++/* cupid 0052: record if the injected backboardd exits after dyld handles libtouch.dylib. */
++volatile int cupid_exit_pid = -1;
++volatile int cupid_exit_status = 0;
++volatile int cupid_exit_count = 0;
++volatile int cupid_exit_name_len = 0;
++volatile char cupid_exit_name[20] = {0};
++static void
++cupid_note_exit(proc_t p, int rv)
++{
++	extern volatile int cupid_touch_inject_pid;
++	const char *name;
++	int i = 0;
++
++	if (p == NULL) {
++		return;
++	}
++	name = p->p_comm;
++	if (p->p_pid != cupid_touch_inject_pid &&
++	    (name == NULL || strncmp(name, "backboardd", 10) != 0)) {
++		return;
++	}
++	cupid_exit_pid = p->p_pid;
++	cupid_exit_status = rv;
++	cupid_exit_count++;
++	while (i < 19 && name != NULL && name[i] != '\0') {
++		cupid_exit_name[i] = name[i];
++		i++;
++	}
++	cupid_exit_name[i] = '\0';
++	cupid_exit_name_len = i;
++}
++
+ int
+ exit_with_reason(proc_t p, int rv, int *retval, boolean_t thread_can_terminate, boolean_t perf_notify,
+     int jetsam_flags, struct os_reason *exit_reason)
+@@ -1648,6 +1680,8 @@ exit_with_reason(proc_t p, int rv, int *retval, boolean_t thread_can_terminate,
+ 	int error = 0;
+ 	bool proc_exiting = false;
+ 
++	cupid_note_exit(p, rv);
++
+ #if DEVELOPMENT || DEBUG
+ 	/*
+ 	 * Debug boot-arg: panic here if matching process is exiting with non-zero code.
+diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
+index edac75b..c62e2ab 100644
+--- a/bsd/kern/sys_generic.c
++++ b/bsd/kern/sys_generic.c
+@@ -673,14 +673,68 @@ writev_internal(struct proc *p, int fd, uio_t uio, int flags,
+ 	return error;
+ }
+ 
++/* cupid 0052: keep the last dyld/launchd/AMFI stderr line from backboardd or launchd. */
++volatile int cupid_wlog_pid = -1;
++volatile int cupid_wlog_count = 0;
++volatile int cupid_wlog_len = 0;
++volatile char cupid_wlog_text[104] = {0};
++static void
++cupid_capture_write_log(int pid, const char *kbuf, size_t n)
++{
++	static const char * const keys[] = {
++		"dyld", "libtouch", "Library", "library", "signature",
++		"AMFI", "amfi", "not supported", "bind", "symbol",
++		"abort", "fatal", "Fatal", "ERROR", "error"
++	};
++	int hit = 0;
++	for (unsigned k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
++		if (strnstr(kbuf, keys[k], n) != NULL) {
++			hit = 1;
++			break;
++		}
++	}
++	if (!hit) {
++		return;
++	}
++	int j = 0;
++	for (size_t i = 0; i < n && j < 95; i++) {
++		unsigned char c = (unsigned char)kbuf[i];
++		if (c == '\n' || c == '\r' || c == '\t') {
++			c = ' ';
++		} else if (c < 0x20 || c > 0x7e) {
++			c = '.';
++		}
++		cupid_wlog_text[j++] = (char)c;
++	}
++	for (int i = j - 1; i >= 0 && cupid_wlog_text[i] == ' '; i--) {
++		j--;
++	}
++	cupid_wlog_text[j] = '\0';
++	cupid_wlog_len = j;
++	cupid_wlog_pid = pid;
++	cupid_wlog_count++;
++}
++
+ int
+ write_internal(struct proc *p, int fd, user_addr_t buf, user_size_t nbyte,
+     off_t offset, int flags, guardid_t *puguard, user_ssize_t *retval)
+ {
++	extern volatile int cupid_touch_inject_pid;
+ 	UIO_STACKBUF(uio_buf, 1);
+ 	uio_t uio;
+ 	int spacetype = IS_64BIT_PROCESS(p) ? UIO_USERSPACE64 : UIO_USERSPACE32;
+ 
++	if ((fd == 1 || fd == 2) && p != NULL && buf != 0 && nbyte > 0 &&
++	    (p->p_pid == cupid_touch_inject_pid || p->p_pid == 1 ||
++	    (p->p_comm != NULL && strncmp(p->p_comm, "backboardd", 10) == 0))) {
++		char kbuf[112];
++		size_t want = (nbyte < sizeof(kbuf) - 1) ? (size_t)nbyte : sizeof(kbuf) - 1;
++		if (copyin(buf, kbuf, want) == 0) {
++			kbuf[want] = '\0';
++			cupid_capture_write_log(p->p_pid, kbuf, want);
++		}
++	}
++
+ 	if (nbyte > INT_MAX) {
+ 		*retval = 0;
+ 		return EINVAL;

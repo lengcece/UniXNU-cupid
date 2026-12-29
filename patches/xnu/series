@@ -121,3 +121,8 @@ cupid-st-fts.patch
 # cupid 0051: the release AMFI kext already owns the AMFI policy, so intercept dyld's AMFI query in
 # __mac_syscall and allow only /private/var/ngpu/lib/libtouch.dylib through the vnode signature check.
 0051-cupid-amfi-override.patch
+
+# cupid 0052: record backboardd/launchd process exit status after dyld maps libtouch.dylib, and
+# retain the last dyld/AMFI/libtouch line written to fd 1/2 so BootProgress can show the real
+# error instead of only dyl=1/st=-20.
+0052-cupid-dyld-exit-log.patch

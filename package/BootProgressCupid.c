@@ -40,6 +40,10 @@ extern volatile uint32_t cupid_fts_reset_diag, cupid_fts_last_event;
 extern volatile unsigned cupid_amfi_hits, cupid_dylib_allows;
 extern volatile int cupid_touch_inject_matches;
 extern volatile int cupid_dylib_aux, cupid_dylib_pid, cupid_inject_pid;
+extern volatile int cupid_exit_pid, cupid_exit_status, cupid_exit_count, cupid_exit_name_len;
+extern volatile char cupid_exit_name[20];
+extern volatile int cupid_wlog_pid, cupid_wlog_count, cupid_wlog_len;
+extern volatile char cupid_wlog_text[104];
 extern volatile unsigned cupid_touch_open_attempts;
 extern volatile int cupid_touch_open_error, cupid_touch_open_pid;
 extern volatile int native_gpu_addon4_stage, native_gpu_addon4_status;
@@ -245,6 +249,20 @@ draw(unsigned now)
 		    cupid_inject_pid, cupid_dylib_pid, cupid_touch_open_attempts,
 		    cupid_touch_open_error, cupid_touch_open_pid, cupid_dylib_aux);
 		bp_line(&display, 32, row, 0xff80ff80);
+		{
+			char ex_name[21], wlog[96];
+			int ci;
+			for (ci = 0; ci < 20 && cupid_exit_name[ci]; ci++) ex_name[ci] = cupid_exit_name[ci];
+			ex_name[ci] = 0;
+			for (ci = 0; ci < 95 && cupid_wlog_text[ci]; ci++) wlog[ci] = cupid_wlog_text[ci];
+			wlog[ci] = 0;
+			snprintf(row, sizeof(row), "exit pid=%d rv=0x%x n=%d %.16s",
+			    cupid_exit_pid, (unsigned)cupid_exit_status, cupid_exit_count, ex_name);
+			bp_line(&display, 33, row, 0xff00ffff);
+			snprintf(row, sizeof(row), "dlog pid=%d n=%d %.92s",
+			    cupid_wlog_pid, cupid_wlog_count, wlog);
+			bp_line(&display, 34, row, 0xffff8080);
+		}
 	} else {
 		snprintf(row, sizeof(row), "policy stage=%s err=%d",
 		    sheng_watchdog_policy_stage ? sheng_watchdog_policy_stage : "null", sheng_watchdog_policy_error);
