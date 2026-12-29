@@ -54,7 +54,7 @@ diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
 index edac75b..c62e2ab 100644
 --- a/bsd/kern/sys_generic.c
 +++ b/bsd/kern/sys_generic.c
-@@ -673,14 +673,68 @@ writev_internal(struct proc *p, int fd, uio_t uio, int flags,
+@@ -673,14 +673,72 @@ writev_internal(struct proc *p, int fd, uio_t uio, int flags,
  	return error;
  }
  
