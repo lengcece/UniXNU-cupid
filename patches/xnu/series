@@ -145,3 +145,8 @@ cupid-early-console.patch
 # cupid 0055: after a panic, write IMEM restart_reason 0x77665500 and issue PSCI
 # SYSTEM_RESET so the phone returns to fastboot by itself (no key press / photo loop).
 0055-cupid-panic-autoreset.patch
+
+# cupid 0056: USB worker auto-reset triggers — no USB host within 120 s, worker
+# failure exit, and host CDC bulk-OUT command "reboot fastboot" all publish IMEM
+# restart_reason and issue PSCI SYSTEM_RESET, returning to fastboot unattended.
+0056-cupid-usbreset-triggers.patch

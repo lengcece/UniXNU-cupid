@@ -1,0 +1,138 @@
+diff --git a/bsd/dev/cupid_reset.c b/bsd/dev/cupid_reset.c
+index 3bba6a5..6a9c4f4 100644
+--- a/bsd/dev/cupid_reset.c
++++ b/bsd/dev/cupid_reset.c
+@@ -21,6 +21,7 @@
+ #include <vm/pmap.h>
+ #include <vm/vm_kern.h>
+ #include <pexpert/pexpert.h>
++#include <sys/reboot.h>
+ 
+ extern vm_offset_t ml_io_map(vm_offset_t, vm_size_t);
+ 
+@@ -64,6 +65,36 @@ cupid_psci_system_reset(void)
+ 	__asm__ volatile ("smc #0" : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3) : : "memory");
+ }
+ 
++static void
++cupid_publish_restart_reason(void)
++{
++	*(volatile uint32_t *)(cupid_imem_va + CUPID_IMEM_RESTART_REASON) =
++	    CUPID_RESTART_REASON_BOOTLOADER;
++	__asm__ volatile ("dsb sy" ::: "memory");
++}
++
++/*
++ * General reset-to-fastboot entry for the USB worker: host command, no-host
++ * timeout, or controller failure.  Safe outside panic context; falls back to
++ * reboot_kernel() if all PSCI conduits return.
++ */
++void
++cupid_reset_to_fastboot(const char *why)
++{
++	if (!cupid_autoreset || cupid_imem_va == 0) {
++		return;
++	}
++	cupid_publish_restart_reason();
++	printf("CUPID RESET: %s; restart_reason 0x%08x published, resetting\n",
++	    why ? why : "requested", CUPID_RESTART_REASON_BOOTLOADER);
++	delay(200000);
++	cupid_psci_system_reset();
++	reboot_kernel(0x400, NULL);
++	for (;;) {
++		__asm__ volatile ("wfe");
++	}
++}
++
+ /*
+  * Called from handle_debugger_trap() right after SavePanicInfo(), with the
+  * panic text already on screen/ring.  Must remain allocation-free.
+@@ -74,9 +105,7 @@ cupid_panic_reset_to_fastboot(void)
+ 	if (!cupid_autoreset || cupid_imem_va == 0) {
+ 		return;
+ 	}
+-	*(volatile uint32_t *)(cupid_imem_va + CUPID_IMEM_RESTART_REASON) =
+-	    CUPID_RESTART_REASON_BOOTLOADER;
+-	__asm__ volatile ("dsb sy" ::: "memory");
++	cupid_publish_restart_reason();
+ 	delay(500000);          /* let the panic page settle briefly */
+ 	cupid_psci_system_reset();
+ 	for (;;) {
+diff --git a/bsd/dev/cupid_usblog.c b/bsd/dev/cupid_usblog.c
+index e2a3768..9fbe9de 100644
+--- a/bsd/dev/cupid_usblog.c
++++ b/bsd/dev/cupid_usblog.c
+@@ -32,6 +32,8 @@
+ #include <pexpert/pexpert.h>
+ #include <kern/boot_progress.h>
+ 
++extern void cupid_reset_to_fastboot(const char *why);
++
+ extern vm_offset_t ml_io_map(vm_offset_t, vm_size_t);
+ /* vm/pmap.h does not expose this one in the BSD compilation unit. */
+ extern ppnum_t pmap_find_phys(pmap_t pmap, addr64_t va);
+@@ -690,6 +692,9 @@ ud_worker_exit(void)
+ {
+ 	cupid_usb_stage |= 0x100;
+ 	boot_progress_stage("usb: worker exit");
++	/* 0056: no remote console possible on this path; hand the phone back to
++	 * fastboot automatically so the next candidate can be flashed. */
++	cupid_reset_to_fastboot("usb worker exit");
+ 	thread_terminate_self();
+ 	thread_block(THREAD_CONTINUE_NULL);
+ 	/* not reached */
+@@ -1013,7 +1018,9 @@ ud_console(void)
+ 		return;
+ 	}
+ 	if (!ud.rx_active) {
+-		/* Keep the host's bulk OUT pipe drained; payload is discarded. */
++		/* Keep the host's bulk OUT pipe drained; zero the head so a short
++		 * host command ("reboot fastboot\n") can be recognised safely. */
++		memset((void *)(ud.dma + UD_RXDATA), 0, 64);
+ 		ud.rx_active = ud_start(2, UD_RXDATA, ud.packet, TRBCTL_NORMAL) == 0;
+ 	}
+ 	if (ud.tx_active) {
+@@ -1070,7 +1077,17 @@ ud_event(uint32_t ev)
+ 			}
+ 			if (ep == 2) {
+ 				ud_sync(UD_TRB_RX, 16);         /* HW wrote the TRB back */
+-				ud.rx_active = false;           /* payload discarded */
++				ud.rx_active = false;
++				{
++					const char *rx = (const char *)(ud.dma + UD_RXDATA);
++					for (unsigned k = 0; k + 6 <= 64; k++) {
++						if (memcmp(rx + k, "reboot", 6) == 0) {
++							printf("CUPID USBLOG: host command reboot fastboot\n");
++							cupid_reset_to_fastboot("host command");
++							break;
++						}
++					}
++				}
+ 			}
+ 		}
+ 		return;
+@@ -1328,6 +1345,8 @@ ud_worker(void *arg __unused, wait_result_t wr __unused)
+ 
+ 	unsigned idle_loops = 0;
+ 	int phy_hint = 0;
++	uint64_t nohost_start;
++	clock_get_uptime(&nohost_start);
+ 	while (!ud.failed) {
+ 		ud_events();
+ 		ud_console();
+@@ -1336,6 +1355,15 @@ ud_worker(void *arg __unused, wait_result_t wr __unused)
+ 			printf("CUPID USBLOG: no USB activity 60 s after RUN_STOP; PHY rails or VBUS path suspect\n");
+ 			phy_hint = 1;
+ 		}
++		if (!ud.ever_connected) {
++			uint64_t now;
++			clock_get_uptime(&now);
++			if (now - nohost_start > 120ULL * NSEC_PER_SEC) {
++				printf("CUPID USBLOG: no USB host after 120 s; auto-reset to fastboot\n");
++				boot_progress_stage("usb: no host -> reset");
++				cupid_reset_to_fastboot("no USB host after 120s");
++			}
++		}
+ 		ud_sleep_ms(ud.configured ? 2 : 10);
+ 	}
+ 	dwc_wr(DCTL, dwc_rd(DCTL) & ~DCTL_RUN_STOP);
