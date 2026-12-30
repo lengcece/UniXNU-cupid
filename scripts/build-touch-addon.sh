@@ -30,14 +30,17 @@ codesign --verify --strict "$WORK/cupid-touchd"
 # AMFI allowed but whose constructor stayed at the kernel -20 marker). The arm64 slice
 # is kept only as an explicit diagnostic fallback (it cannot run in arm64e backboardd).
 DYLIB_ARCH=${CUPID_TOUCH_DYLIB_ARCH:-arm64e}
-DYLIB_FIXUP_FLAGS=()
 if [ "$DYLIB_ARCH" = "arm64" ]; then
-  DYLIB_FIXUP_FLAGS=(-Wl,-no_fixup_chains)
+  xcrun --sdk iphoneos clang -target ${DYLIB_ARCH}-apple-ios18.0 -isysroot "$SDK" -O2 -Wall -Wextra \
+    -dynamiclib -DCUPID_TOUCH_DYLIB -Wl,-no_fixup_chains \
+    -framework CoreFoundation -framework IOKit \
+    "$DEVICE/userland/cupid-touchd.c" -o "$WORK/libtouch.dylib"
+else
+  xcrun --sdk iphoneos clang -target ${DYLIB_ARCH}-apple-ios18.0 -isysroot "$SDK" -O2 -Wall -Wextra \
+    -dynamiclib -DCUPID_TOUCH_DYLIB \
+    -framework CoreFoundation -framework IOKit \
+    "$DEVICE/userland/cupid-touchd.c" -o "$WORK/libtouch.dylib"
 fi
-xcrun --sdk iphoneos clang -target ${DYLIB_ARCH}-apple-ios18.0 -isysroot "$SDK" -O2 -Wall -Wextra \
-  -dynamiclib -DCUPID_TOUCH_DYLIB "${DYLIB_FIXUP_FLAGS[@]}" \
-  -framework CoreFoundation -framework IOKit \
-  "$DEVICE/userland/cupid-touchd.c" -o "$WORK/libtouch.dylib"
 xcrun otool -l "$WORK/libtouch.dylib" > "$WORK/libtouch.loads"
 if [ "$DYLIB_ARCH" = "arm64" ]; then
   grep -q 'sectname __mod_init_func' "$WORK/libtouch.loads" || {
