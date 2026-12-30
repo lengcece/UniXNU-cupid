@@ -141,3 +141,7 @@ cupid-early-console.patch
 # usblog/PongUsb path). Streams the console ring and BootProgress [cupid-diag]
 # lines (touch/touch2/exit/dlog/sysc/watch) over USB; default on, cupid_usblog=0 off.
 0054-cupid-usblog.patch
+
+# cupid 0055: after a panic, write IMEM restart_reason 0x77665500 and issue PSCI
+# SYSTEM_RESET so the phone returns to fastboot by itself (no key press / photo loop).
+0055-cupid-panic-autoreset.patch

@@ -1,0 +1,129 @@
+diff --git a/bsd/conf/files b/bsd/conf/files
+index 4ad3411..3c62287 100644
+--- a/bsd/conf/files
++++ b/bsd/conf/files
+@@ -627,3 +627,4 @@ bsd/dev/cpu_copy_in_cksum_gen.c			optional skywalk bound-checks
+ bsd/dev/cupid_fts.c				standard
+ bsd/dev/cupid_input.c			standard
+ bsd/dev/cupid_usblog.c			standard
++bsd/dev/cupid_reset.c			standard
+diff --git a/bsd/dev/cupid_reset.c b/bsd/dev/cupid_reset.c
+new file mode 100644
+index 0000000..3bba6a5
+--- /dev/null
++++ b/bsd/dev/cupid_reset.c
+@@ -0,0 +1,85 @@
++/*
++ * cupid 0055: panic watchdog -> automatic return to fastboot.
++ *
++ * The serial console is one-way and the phone otherwise sits on the panic
++ * screen until someone holds keys.  After a panic has been recorded, write the
++ * Xiaomi bootloader restart reason into IMEM (qcom,msm-imem@146aa000,
++ * restart_reason@65c = 0x77665500) and issue PSCI SYSTEM_RESET.  This is the
++ * same cookie the UEFI keypad helper uses on the sibling SM8450/SM8475
++ * devices (mondrian/K60 AutoResetToFastboot).
++ *
++ * The IMEM window is mapped once from bsd_init (cupid_reset_init), so the
++ * panic path only stores one 32-bit word and executes SMC/HVC: no allocation,
++ * no locks, no new MMIO reads.  Default on; boot-arg cupid_autoreset=0
++ * disables both the mapping and the reset (healthy boots never reset here).
++ */
++#include <sys/param.h>
++#include <sys/systm.h>
++#include <kern/clock.h>
++#include <machine/machine_routines.h>
++#include <mach/vm_param.h>
++#include <vm/pmap.h>
++#include <vm/vm_kern.h>
++#include <pexpert/pexpert.h>
++
++extern vm_offset_t ml_io_map(vm_offset_t, vm_size_t);
++
++#define CUPID_IMEM_PA                 0x146AA000u
++#define CUPID_IMEM_SIZE               0x00001000u
++#define CUPID_IMEM_RESTART_REASON     0x65cu
++#define CUPID_RESTART_REASON_BOOTLOADER 0x77665500u
++
++static vm_offset_t cupid_imem_va;
++static int cupid_autoreset = 1;
++
++void
++cupid_reset_init(void)
++{
++	int enable = 1;
++
++	PE_parse_boot_argn("cupid_autoreset", &enable, sizeof(enable));
++	cupid_autoreset = enable != 0;
++	if (!cupid_autoreset) {
++		printf("CUPID RESET: autoreset disabled by boot-arg\n");
++		return;
++	}
++	cupid_imem_va = ml_io_map(CUPID_IMEM_PA, CUPID_IMEM_SIZE);
++	printf("CUPID RESET: imem map 0x%llx (panic -> fastboot armed)\n",
++	    (uint64_t)cupid_imem_va);
++}
++
++static void
++cupid_psci_system_reset(void)
++{
++	register uint64_t x0 __asm__("x0") = 0x84000009u;
++	register uint64_t x1 __asm__("x1") = 0;
++	register uint64_t x2 __asm__("x2") = 0;
++	register uint64_t x3 __asm__("x3") = 0;
++	__asm__ volatile ("smc #0" : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3) : : "memory");
++
++	x0 = 0x84000009u;
++	__asm__ volatile ("hvc #0" : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3) : : "memory");
++
++	x0 = 0xC4000009u;
++	__asm__ volatile ("smc #0" : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3) : : "memory");
++}
++
++/*
++ * Called from handle_debugger_trap() right after SavePanicInfo(), with the
++ * panic text already on screen/ring.  Must remain allocation-free.
++ */
++void
++cupid_panic_reset_to_fastboot(void)
++{
++	if (!cupid_autoreset || cupid_imem_va == 0) {
++		return;
++	}
++	*(volatile uint32_t *)(cupid_imem_va + CUPID_IMEM_RESTART_REASON) =
++	    CUPID_RESTART_REASON_BOOTLOADER;
++	__asm__ volatile ("dsb sy" ::: "memory");
++	delay(500000);          /* let the panic page settle briefly */
++	cupid_psci_system_reset();
++	for (;;) {
++		__asm__ volatile ("wfe");
++	}
++}
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 82d1b59..cd5c416 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1136,7 +1136,9 @@ bsd_init(void)
+ 	 * CDC-ACM worker streams the cupid console ring + BootProgress [cupid-diag]
+ 	 * lines over USB.  Default on; boot-arg cupid_usblog=0 disables it. */
+ 	{
++		extern void cupid_reset_init(void);
+ 		extern void cupid_usblog_start(void);
++		cupid_reset_init();
+ 		cupid_usblog_start();
+ 	}
+ 
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+index 6873531..e2a5ac2 100644
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -1534,6 +1534,10 @@ debugger_collect_diagnostics(unsigned int exception, unsigned int code, unsigned
+ 		 * hooked up for embedded
+ 		 */
+ 		SavePanicInfo(debugger_message, debugger_panic_data, debugger_panic_options, debugger_panic_initiator);
++		{
++			extern void cupid_panic_reset_to_fastboot(void);
++			cupid_panic_reset_to_fastboot();
++		}
+ 
+ #if DEVELOPMENT || DEBUG
+ 		INJECT_NESTED_PANIC_IF_REQUESTED(PANIC_TEST_CASE_RECURPANIC_POSTLOG);
