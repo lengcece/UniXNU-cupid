@@ -668,10 +668,10 @@ jobs:
         if: matrix.variant == 'touch'
         working-directory: device
         env:
-          # Xcode 26.6 ld forces chained fixups on arm64e; build the arm64 fallback slice here so the
-          # pipeline reaches payload/bootimg. The 0052 diagnostic addon is replaced afterwards with
-          # the hijack10 arm64e probe addon before flashing.
-          CUPID_TOUCH_DYLIB_ARCH: arm64
+          # 0057: build the native arm64e libtouch.dylib to match iOS 27's arm64e backboardd,
+          # like xNekom's working iOS 27.2 touch injection. Kernel-env injection is the tested
+          # route now; the old arm64 slice never advanced past the kernel's -20 stage marker.
+          CUPID_TOUCH_DYLIB_ARCH: arm64e
         run: bash scripts/build-touch-addon.sh build/cupid-touch-addon.bin
 
       - name: Build the payload

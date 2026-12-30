@@ -23,21 +23,33 @@ xcrun --sdk iphoneos clang -target arm64e-apple-ios18.0 -isysroot "$SDK" -O2 -Wa
 codesign --force --sign - --pagesize 4096 --entitlements "$DEVICE/userland/cupid-touchd.entitlements" "$WORK/cupid-touchd"
 codesign --verify --strict "$WORK/cupid-touchd"
 
-# Fallback dylib (injected into backboardd). Match HakiOS: keep the arm64e slice for
-# iOS 27 backboardd but link with an older Xcode/SDK that still emits classic bind opcodes
-# (__DATA,__mod_init_func, no LC_DYLD_CHAINED_FIXUPS). Xcode 26.6's ld rejects bind opcodes
-# for arm64e ("switching to chained fixups"), which produced the __TEXT,__init_offsets dylib
-# whose constructor never ran on the device. Override the arch only for diagnostics.
+# Injected dylib (runs inside arm64e backboardd). Build the native arm64e slice with
+# iOS 27's normal chained-fixups linker output: xNekom's working iOS 27.2 touch dylib is
+# a normal arm64e chained-fixups binary injected by the kernel, and kernel-env injection
+# has not yet been tested with an arm64e slice on cupid (0054 used an arm64 slice, which
+# AMFI allowed but whose constructor stayed at the kernel -20 marker). The arm64 slice
+# is kept only as an explicit diagnostic fallback (it cannot run in arm64e backboardd).
 DYLIB_ARCH=${CUPID_TOUCH_DYLIB_ARCH:-arm64e}
+DYLIB_FIXUP_FLAGS=()
+if [ "$DYLIB_ARCH" = "arm64" ]; then
+  DYLIB_FIXUP_FLAGS=(-Wl,-no_fixup_chains)
+fi
 xcrun --sdk iphoneos clang -target ${DYLIB_ARCH}-apple-ios18.0 -isysroot "$SDK" -O2 -Wall -Wextra \
-  -dynamiclib -DCUPID_TOUCH_DYLIB -Wl,-no_fixup_chains \
+  -dynamiclib -DCUPID_TOUCH_DYLIB "${DYLIB_FIXUP_FLAGS[@]}" \
   -framework CoreFoundation -framework IOKit \
   "$DEVICE/userland/cupid-touchd.c" -o "$WORK/libtouch.dylib"
 xcrun otool -l "$WORK/libtouch.dylib" > "$WORK/libtouch.loads"
-grep -q 'sectname __mod_init_func' "$WORK/libtouch.loads" || {
-  echo "build-touch-addon: libtouch.dylib has no classic __mod_init_func" >&2; exit 1; }
-if grep -q 'LC_DYLD_CHAINED_FIXUPS' "$WORK/libtouch.loads"; then
-  echo "build-touch-addon: libtouch.dylib still has LC_DYLD_CHAINED_FIXUPS" >&2; exit 1
+if [ "$DYLIB_ARCH" = "arm64" ]; then
+  grep -q 'sectname __mod_init_func' "$WORK/libtouch.loads" || {
+    echo "build-touch-addon: arm64 libtouch.dylib has no classic __mod_init_func" >&2; exit 1; }
+  if grep -q 'LC_DYLD_CHAINED_FIXUPS' "$WORK/libtouch.loads"; then
+    echo "build-touch-addon: arm64 libtouch.dylib still has LC_DYLD_CHAINED_FIXUPS" >&2; exit 1
+  fi
+else
+  grep -Eq 'sectname __(mod_init_func|init_offsets)' "$WORK/libtouch.loads" || {
+    echo "build-touch-addon: $DYLIB_ARCH libtouch.dylib has no constructor section" >&2; exit 1; }
+  xcrun otool -hv "$WORK/libtouch.dylib" | grep -q ARM64E || {
+    echo "build-touch-addon: libtouch.dylib is not arm64e" >&2; exit 1; }
 fi
 # The injected dylib runs inside backboardd, which already owns the HID entitlements;
 # pong signs its injected UI dylib without a separate entitlement blob.
