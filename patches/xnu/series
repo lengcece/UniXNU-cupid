@@ -150,3 +150,8 @@ cupid-early-console.patch
 # failure exit, and host CDC bulk-OUT command "reboot fastboot" all publish IMEM
 # restart_reason and issue PSCI SYSTEM_RESET, returning to fastboot unattended.
 0056-cupid-usbreset-triggers.patch
+# cupid 0060: USB worker no longer reads apps_smmu (0054/0059 panic at
+# SMMU_SMR(0)); init the cupid Femto HS PHY (0x088e3000) explicitly; panic
+# auto-reset hook moved before SavePanicInfo() (which spins on uninitialized
+# panic_info) and PSCI reset gains reboot_kernel() fallback.
+0060-cupid-usb-smmu-bypass-femto-phy.patch

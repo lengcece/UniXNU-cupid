@@ -1,0 +1,220 @@
+diff --git a/bsd/dev/cupid_reset.c b/bsd/dev/cupid_reset.c
+index 6a9c4f4..f7c9c3c 100644
+--- a/bsd/dev/cupid_reset.c
++++ b/bsd/dev/cupid_reset.c
+@@ -106,8 +106,11 @@ cupid_panic_reset_to_fastboot(void)
+ 		return;
+ 	}
+ 	cupid_publish_restart_reason();
+-	delay(500000);          /* let the panic page settle briefly */
++	delay(2000000);         /* show the panic banner for 2 s */
+ 	cupid_psci_system_reset();
++	/* 0060: PSCI can return when a conduit is trapped/unsupported; fall
++	 * back to the XNU reboot path like cupid_reset_to_fastboot() does. */
++	reboot_kernel(0x400, NULL);
+ 	for (;;) {
+ 		__asm__ volatile ("wfe");
+ 	}
+diff --git a/bsd/dev/cupid_usblog.c b/bsd/dev/cupid_usblog.c
+index eb31c8f..d0819fe 100644
+--- a/bsd/dev/cupid_usblog.c
++++ b/bsd/dev/cupid_usblog.c
+@@ -182,7 +182,14 @@ usb_power_up(vm_offset_t gcc)
+ 			cupid_usb_detail = w;
+ 			printf("CUPID USBLOG: clk %-11s 0x%08x -> 0x%08x (%s)\n",
+ 			    usb_cbcr[c].name, v, w, ok ? "on" : "FAIL");
+-			if (!ok) return 0;
++			/* Only the controller AXI/master clocks and the eUSB2
++			 * ref clock are hard gates.  sleep/mock-utmi and the
++			 * SS clkref can stay halted or read-only on a HS-only
++			 * gadget and must not abort the worker before DWC3. */
++			if (!ok && (c == 0 || c == 3 || c == 4 || c == 5)) {
++				cupid_usb_detail = w;
++				return 0;
++			}
+ 		}
+ 	}
+ 	v = usb_rd(gcc, 0x22000);	/* gcc_usb2_phy_reset (PongUsbPhy Usb2PhyReset) */
+@@ -206,6 +213,74 @@ usb_power_up(vm_offset_t gcc)
+ 	    !(v & CBCR_CLK_OFF) && !(w & CBCR_CLK_OFF)) ? 1 : 0;
+ }
+ 
++/*
++ * 0060: cupid uses the SM8450 Femto HS PHY at 0x088e3000 (waipio-usb.dtsi
++ * compatible "qcom,usb-hsphy-snps-femto", DT range 0x114, no external I2C
++ * repeater).  Reproduce the register sequence of the downstream
++ * phy-msm-snps-hs.c msm_hsphy_init(): pulse GCC_QUSB2PHY_PRIM_BCR, then
++ * program the DT parameter-override triple <0xa7 0x6c 0x0b 0x70 0x14 0x74>.
++ * Regulators (pm8350_l5 0.88V, pm8350c_l1 1.8V, pm8350_l2 3.3V) are left
++ * as ABL/fastboot had them; a normal cold boot may need RPMh votes later.
++ */
++static int
++cupid_phy_mask(vm_offset_t phy, uint32_t off, uint32_t mask, uint32_t val)
++{
++	uint32_t before = usb_rd(phy, off);
++	usb_wr(phy, off, (before & ~mask) | (val & mask));
++	uint32_t after = usb_rd(phy, off);
++	if ((after & mask) != (val & mask)) {
++		cupid_usb_detail = 0x50000000u | (off << 16) | (after & 0xffffu);
++		printf("CUPID USBLOG: PHY 0x%02x mask 0x%02x want 0x%02x got 0x%08x\n",
++		    off, mask, val, after);
++		return 0;
++	}
++	return 1;
++}
++
++static int
++cupid_femto_phy_init(vm_offset_t gcc)
++{
++	vm_offset_t phy = ml_io_map(EUSB2_PA, EUSB2_SIZE);
++	uint32_t r;
++	if (phy == 0) {
++		printf("CUPID USBLOG: eUSB2 PHY map failed\n");
++		return 0;
++	}
++	r = usb_rd(gcc, 0x22000);
++	usb_wr(gcc, 0x22000, r | 1u);          /* assert QUSB2PHY_PRIM reset */
++	ud_sleep_ms(2);
++	usb_wr(gcc, 0x22000, r & ~1u);         /* deassert */
++	ud_sleep_ms(2);
++	printf("CUPID USBLOG: PHY pre 0x94=%08x 0x50=%08x 0x54=%08x 0x58=%08x 0x5c=%08x 0x60=%08x 0x64=%08x 0xa0=%08x reset=%08x\n",
++	    usb_rd(phy, 0x94), usb_rd(phy, 0x50), usb_rd(phy, 0x54), usb_rd(phy, 0x58),
++	    usb_rd(phy, 0x5c), usb_rd(phy, 0x60), usb_rd(phy, 0x64), usb_rd(phy, 0xa0),
++	    usb_rd(gcc, 0x22000));
++	if (!cupid_phy_mask(phy, 0x94, 0x2, 0x2) ||
++	    !cupid_phy_mask(phy, 0x50, 0x2, 0x2) ||
++	    !cupid_phy_mask(phy, 0x54, 0x7 << 4, 0) ||
++	    !cupid_phy_mask(phy, 0x58, 1u << 5, 1u << 5) ||
++	    !cupid_phy_mask(phy, 0xa0, 0x3, 0x2) ||
++	    !cupid_phy_mask(phy, 0x58, 1u << 4, 1u << 4) ||
++	    !cupid_phy_mask(phy, 0x60, 1u, 1u) ||
++	    !cupid_phy_mask(phy, 0x6c, 0xff, 0xa7) ||
++	    !cupid_phy_mask(phy, 0x70, 0xff, 0x0b) ||
++	    !cupid_phy_mask(phy, 0x74, 0xff, 0x14) ||
++	    !cupid_phy_mask(phy, 0x5c, 1u, 1u) ||
++	    !cupid_phy_mask(phy, 0x64, (1u << 2) | (1u << 3), (1u << 2) | (1u << 3)) ||
++	    !cupid_phy_mask(phy, 0x3c, 1u, 1u) ||
++	    !cupid_phy_mask(phy, 0x50, 0x2, 0) ||
++	    !cupid_phy_mask(phy, 0x64, 1u << 3, 0) ||
++	    !cupid_phy_mask(phy, 0x94, 0x2, 0)) {
++		printf("CUPID USBLOG: PHY init sequence failed\n");
++		return 0;
++	}
++	printf("CUPID USBLOG: PHY post 0x94=%08x 0x50=%08x 0x54=%08x 0x58=%08x 0x5c=%08x 0x60=%08x 0x64=%08x 0x6c=%08x 0x70=%08x 0x74=%08x\n",
++	    usb_rd(phy, 0x94), usb_rd(phy, 0x50), usb_rd(phy, 0x54), usb_rd(phy, 0x58),
++	    usb_rd(phy, 0x5c), usb_rd(phy, 0x60), usb_rd(phy, 0x64),
++	    usb_rd(phy, 0x6c), usb_rd(phy, 0x70), usb_rd(phy, 0x74));
++	return 1;
++}
++
+ static int
+ cupid_usblog_arg(void)
+ {
+@@ -506,7 +581,7 @@ smmu_configure(vm_offset_t s, const struct smmu_plan *p, uint16_t stream)
+  * failure nothing DMA-capable has been enabled and the caller must not
+  * start the controller.
+  */
+-static int
++static int __attribute__((unused))
+ smmu_usb_bypass(uint64_t dma, uint64_t bytes)
+ {
+ 	vm_offset_t s = ml_io_map(APPS_SMMU_PA, APPS_SMMU_SIZE);
+@@ -547,7 +622,7 @@ smmu_usb_bypass(uint64_t dma, uint64_t bytes)
+  * of configureUfsSmmu, SmmuTakeover.h:139) before touching the SMMU.
+  * Read-only polling, bounded; on timeout USB is skipped, boot continues.
+  */
+-static int
++static int __attribute__((unused))
+ smmu_ufs_done(vm_offset_t s)
+ {
+ 	uint32_t idr0 = usb_rd(s, SMMU_IDR0);
+@@ -1193,28 +1268,14 @@ ud_worker(void *arg __unused, wait_result_t wr __unused)
+ 
+ 	boot_progress_stage("usb: worker entry");
+ 
+-	/* C3: wait for the UFS SMMU takeover (stream 0xe0) to complete. */
+-	vm_offset_t smmu = ml_io_map(APPS_SMMU_PA, APPS_SMMU_SIZE);
+-	if (smmu == 0) {
+-		printf("CUPID USBLOG: apps_smmu map failed; USB skipped\n");
+-		ud_worker_exit();
+-	}
+-	printf("CUPID USBLOG: waiting for UFS SMMU before USB takeover\n");
+-	unsigned waited = 0;
+-	for (; waited < 180; waited++) {
+-		if (smmu_ufs_done(smmu)) {
+-			break;
+-		}
+-		ud_sleep_ms(500);
+-	}
+-	if (!smmu_ufs_done(smmu)) {
+-		printf("CUPID USBLOG: UFS SMMU not ready after 90 s; USB skipped, boot continues\n");
+-		ud_worker_exit();
+-	}
+-	printf("CUPID USBLOG: UFS SMMU ready after %u ms\n", waited * 500);
++	/* 0060: do NOT touch apps_smmu here.  0054/0055/0059 crashed at
++	 * ud_worker+0x4d0 reading SMMU_SMR(0) (0x15000800) with a synchronous
++	 * external abort before any USB register was reached; the boot chain
++	 * leaves apps_smmu unclocked/unowned, so rely on its default bypass
++	 * state for DWC3 DMA (ABL sets unmatched streams to bypass). */
+ 	cupid_usb_stage = 2;
+-	cupid_usb_detail = waited * 500;
+-	boot_progress_stage("usb: UFS SMMU ready");
++	cupid_usb_detail = 0;
++	boot_progress_stage("usb: SMMU bypass (untouched)");
+ 
+ 	/* Power gate: if ABL/UEFI left GDSC/clocks collapsed, request them
+ 	 * directly (PongUsbPhy sequence) before the first DWC3 access. */
+@@ -1230,7 +1291,12 @@ ud_worker(void *arg __unused, wait_result_t wr __unused)
+ 	}
+ 	cupid_usb_stage = 3;
+ 	boot_progress_stage("usb: GCC power ok");
+-	/* Read-only probe only after GDSC/clocks are guaranteed on (no PHY read). */
++	if (!cupid_femto_phy_init(gcc)) {
++		printf("CUPID USBLOG: Femto PHY init failed; gadget not started\n");
++		ud_worker_exit();
++	}
++	boot_progress_stage("usb: PHY init ok");
++	/* Read-only probe only after GDSC/clocks/PHY are on. */
+ 	cupid_usblog_probe();
+ 	ud.dwc = ml_io_map(DWC3_PA, DWC3_SIZE);
+ 	if (ud.dwc == 0) {
+@@ -1282,13 +1348,11 @@ ud_worker(void *arg __unused, wait_result_t wr __unused)
+ 	}
+ 	ud.dma_pa = ptoa_64(pn);
+ 
+-	/* Hard gate: stream-0 bypass context before the first DMA write. */
+-	if (smmu_usb_bypass(ud.dma_pa, UD_SIZE) != 0) {
+-		printf("CUPID USBLOG: SMMU context unavailable; gadget not started\n");
+-		ud_worker_exit();
+-	}
+-	us = 3; cupid_usb_stage = 4;
+-	boot_progress_stage("usb: SMMU stream0 installed");
++	/* 0060: SMMU is intentionally untouched (its GR1 read aborts on this
++	 * platform before UFS/ABL claims it).  DWC3 DMA uses physical addresses
++	 * and relies on the boot chain's default SMMU bypass. */
++	us = 3; cupid_usb_stage = 4; cupid_usb_detail = 0;
++	boot_progress_stage("usb: SMMU bypass used");
+ 
+ 	/* Device controller soft reset (PHY and global setup stay as ABL left them). */
+ 	dwc_wr(DCTL, DCTL_CSFTRST);
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+index e2a5ac2..b957325 100644
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -1533,11 +1533,15 @@ debugger_collect_diagnostics(unsigned int exception, unsigned int code, unsigned
+ 		 * TODO: Need to clear panic log when return from debugger
+ 		 * hooked up for embedded
+ 		 */
+-		SavePanicInfo(debugger_message, debugger_panic_data, debugger_panic_options, debugger_panic_initiator);
++		/* cupid 0060: SavePanicInfo() spins forever when panic_info was
++		 * never initialized on this bring-up port, which blocked the
++		 * 0055 reset hook placed after it.  The panic banner is already
++		 * on screen/ring here; publish the reboot reason and reset first. */
+ 		{
+ 			extern void cupid_panic_reset_to_fastboot(void);
+ 			cupid_panic_reset_to_fastboot();
+ 		}
++		SavePanicInfo(debugger_message, debugger_panic_data, debugger_panic_options, debugger_panic_initiator);
+ 
+ #if DEVELOPMENT || DEBUG
+ 		INJECT_NESTED_PANIC_IF_REQUESTED(PANIC_TEST_CASE_RECURPANIC_POSTLOG);
