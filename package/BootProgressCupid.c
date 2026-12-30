@@ -233,7 +233,11 @@ draw(unsigned now)
 	    (unsigned)native_keyevents_status, native_keyevents_refused_opens);
 	bp_line(&display, 26, row, 0xff00ffff);
 	bp_line(&display, 27, boot_progress_ext[0], 0xff00ffff);
-	bp_line(&display, 28, boot_progress_ext[1], 0xff00ffff);
+	/* 0055: show USB log worker milestone/detail on screen, so a panic without
+	 * USB enumeration still tells us how far the worker made it. */
+	snprintf(row, sizeof(row), "usb st=%u det=0x%08x (ext1 %.32s)",
+	    cupid_usb_stage, cupid_usb_detail, boot_progress_ext[1]);
+	bp_line(&display, 28, row, 0xff00ffff);
 	snprintf(row, sizeof(row), "data st=%u hdr=%u gpt=%u->%u present=%u",
 	    native_data_persist_state, native_data_persist_header,
 	    native_data_persist_gpt, native_data_persist_gpt_after, native_data_persist_present);

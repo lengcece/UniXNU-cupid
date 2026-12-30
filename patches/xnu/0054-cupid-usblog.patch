@@ -9,10 +9,10 @@ index b9cd395..4ad3411 100644
 +bsd/dev/cupid_usblog.c			standard
 diff --git a/bsd/dev/cupid_usblog.c b/bsd/dev/cupid_usblog.c
 new file mode 100644
-index 0000000..3333ad0
+index 0000000..e2a3768
 --- /dev/null
 +++ b/bsd/dev/cupid_usblog.c
-@@ -0,0 +1,1366 @@
+@@ -0,0 +1,1369 @@
 +/*
 + * Cupid (xiaomi12, SM8450): USB kernel log channel, full CDC-ACM console
 + * (boot-arg cupid_usblog=0 off; absent or nonzero = full CDC console).
@@ -45,6 +45,7 @@ index 0000000..3333ad0
 +#include <vm/vm_kern.h>
 +#include <vm/vm_kern_xnu.h>
 +#include <pexpert/pexpert.h>
++#include <kern/boot_progress.h>
 +
 +extern vm_offset_t ml_io_map(vm_offset_t, vm_size_t);
 +/* vm/pmap.h does not expose this one in the BSD compilation unit. */
@@ -301,14 +302,11 @@ index 0000000..3333ad0
 +			    usb_rd(dwc, 0xc140));
 +		}
 +	}
-+	{
-+		vm_offset_t phy = ml_io_map(EUSB2_PA, EUSB2_SIZE);
-+		if (phy != 0) {
-+			/* eUSB2 hsphy window; offsets are informational only (QUSB2 layout). */
-+			printf("CUPID USBLOG: eUSB2[0x88e3000] +0x1a0 0x%08x +0x210 0x%08x +0x240 0x%08x +0x254 0x%08x\n",
-+			    usb_rd(phy, 0x1a0), usb_rd(phy, 0x210), usb_rd(phy, 0x240), usb_rd(phy, 0x254));
-+		}
-+	}
++	/* Do not read eUSB2 PHY offsets 0x1a0/0x210/0x240/0x254 here: cupid's
++	 * hsphy@88e3000 DT range is only 0x114 bytes, those offsets are legacy
++	 * QUSB2 registers, and the PHY ref clock/reset is not guaranteed until
++	 * usb_power_up().  A pre-power read of 0x1a0+ caused a synchronous
++	 * external abort ("Unhandled implementation specific error") on 0054. */
 +	/* No SMMU access here: at arm_init the apps_smmu clock state is unproven
 +	 * (RISKS A2 "read GR1 = abort" precedent on sheng). The gate-0 dump runs
 +	 * at worker start instead (thread context, bsd_init). */
@@ -706,6 +704,7 @@ index 0000000..3333ad0
 +ud_worker_exit(void)
 +{
 +	cupid_usb_stage |= 0x100;
++	boot_progress_stage("usb: worker exit");
 +	thread_terminate_self();
 +	thread_block(THREAD_CONTINUE_NULL);
 +	/* not reached */
@@ -1186,9 +1185,7 @@ index 0000000..3333ad0
 +	printf("CUPID USBLOG: worker entry\n");
 +	{ thread_t t; if(kernel_thread_start(ud_hb,NULL,&t)==KERN_SUCCESS) thread_deallocate(t); }
 +
-+	/* Read-only hardware probe first: its lines land in the console ring
-+	 * and are replayed over USB once the host opens the COM port. */
-+	cupid_usblog_probe();
++	boot_progress_stage("usb: worker entry");
 +
 +	/* C3: wait for the UFS SMMU takeover (stream 0xe0) to complete. */
 +	vm_offset_t smmu = ml_io_map(APPS_SMMU_PA, APPS_SMMU_SIZE);
@@ -1211,6 +1208,7 @@ index 0000000..3333ad0
 +	printf("CUPID USBLOG: UFS SMMU ready after %u ms\n", waited * 500);
 +	cupid_usb_stage = 2;
 +	cupid_usb_detail = waited * 500;
++	boot_progress_stage("usb: UFS SMMU ready");
 +
 +	/* Power gate: if ABL/UEFI left GDSC/clocks collapsed, request them
 +	 * directly (PongUsbPhy sequence) before the first DWC3 access. */
@@ -1225,6 +1223,9 @@ index 0000000..3333ad0
 +		ud_worker_exit();
 +	}
 +	cupid_usb_stage = 3;
++	boot_progress_stage("usb: GCC power ok");
++	/* Read-only probe only after GDSC/clocks are guaranteed on (no PHY read). */
++	cupid_usblog_probe();
 +	ud.dwc = ml_io_map(DWC3_PA, DWC3_SIZE);
 +	if (ud.dwc == 0) {
 +		printf("CUPID USBLOG: DWC3 map failed; gadget not started\n");
@@ -1281,6 +1282,7 @@ index 0000000..3333ad0
 +		ud_worker_exit();
 +	}
 +	us = 3; cupid_usb_stage = 4;
++	boot_progress_stage("usb: SMMU stream0 installed");
 +
 +	/* Device controller soft reset (PHY and global setup stay as ABL left them). */
 +	dwc_wr(DCTL, DCTL_CSFTRST);
@@ -1337,6 +1339,7 @@ index 0000000..3333ad0
 +	printf("CUPID USBLOG: running (DSTS 0x%08x after %d ms), DMA at 0x%llx\n", dwc_rd(DSTS), i, ud.dma_pa);
 +	ud.started = true;
 +	us = 4; cupid_usb_stage = 5; cupid_usb_detail = dwc_rd(DSTS);
++	boot_progress_stage("usb: gadget running");
 +
 +	unsigned idle_loops = 0;
 +	int phy_hint = 0;
