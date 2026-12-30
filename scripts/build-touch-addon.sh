@@ -51,8 +51,18 @@ if [ "$DYLIB_ARCH" = "arm64" ]; then
 else
   grep -Eq 'sectname __(mod_init_func|init_offsets)' "$WORK/libtouch.loads" || {
     echo "build-touch-addon: $DYLIB_ARCH libtouch.dylib has no constructor section" >&2; exit 1; }
-  xcrun otool -hv "$WORK/libtouch.dylib" | grep -q ARM64E || {
-    echo "build-touch-addon: libtouch.dylib is not arm64e" >&2; exit 1; }
+  # otool -hv prints cputype/cpusubtype numerically (it does not print the string
+  # "ARM64E"), so verify the Mach-O header directly: CPU_TYPE_ARM64 (0x0100000c)
+  # with CPU_SUBTYPE_ARM64E (2 in the low 24 bits).
+  python3 - "$WORK/libtouch.dylib" <<'PY'
+import struct, sys
+b = open(sys.argv[1], 'rb').read(16)
+magic, cputype, cpusubtype = struct.unpack_from('<Iii', b, 0)
+sub = cpusubtype & 0x00ffffff
+print(f'libtouch.dylib Mach-O magic=0x{magic:08x} cputype=0x{cputype:x} cpusubtype=0x{sub:x}')
+if magic != 0xfeedfacf or cputype != 0x0100000c or sub != 2:
+    sys.exit('libtouch.dylib is not arm64e (expected cpu 0x100000c subtype 2)')
+PY
 fi
 # The injected dylib runs inside backboardd, which already owns the HID entitlements;
 # pong signs its injected UI dylib without a separate entitlement blob.
