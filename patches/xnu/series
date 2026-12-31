@@ -163,3 +163,7 @@ cupid-early-console.patch
 # re-enumerated USB or fastboot); add lock-free USB watchdog thread (75 s no-host /
 # 300 s cap) and call panic reset at the very top of panic() before console locks.
 0062-cupid-usb-watchdog-norpmh.patch
+# cupid 0063: port missing 0307 DMA cache fixes (event-ring invalidate, initial
+# flush, cache-line-separated TRBs, Windows usbser subclass 02); encode USB
+# failure code via stage5 exit hold (fail1 25s, fail2 35s, fail3 45s).
+0063-cupid-usb-0307cache-failcode.patch
