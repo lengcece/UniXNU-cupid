@@ -1,0 +1,291 @@
+diff --git a/bsd/dev/cupid_reset.c b/bsd/dev/cupid_reset.c
+index f7c9c3c..b038c8a 100644
+--- a/bsd/dev/cupid_reset.c
++++ b/bsd/dev/cupid_reset.c
+@@ -95,6 +95,25 @@ cupid_reset_to_fastboot(const char *why)
+ 	}
+ }
+ 
++/*
++ * 0062: lock-free reset for the USB watchdog thread.  Never prints, so a
++ * worker stuck while holding the console lock cannot block the return to
++ * fastboot.
++ */
++void
++cupid_reset_to_fastboot_silent(void)
++{
++	if (!cupid_autoreset || cupid_imem_va == 0) {
++		return;
++	}
++	cupid_publish_restart_reason();
++	cupid_psci_system_reset();
++	reboot_kernel(0x400, NULL);
++	for (;;) {
++		__asm__ volatile ("wfe");
++	}
++}
++
+ /*
+  * Called from handle_debugger_trap() right after SavePanicInfo(), with the
+  * panic text already on screen/ring.  Must remain allocation-free.
+diff --git a/bsd/dev/cupid_usblog.c b/bsd/dev/cupid_usblog.c
+index 79775bb..1666c32 100644
+--- a/bsd/dev/cupid_usblog.c
++++ b/bsd/dev/cupid_usblog.c
+@@ -33,6 +33,7 @@
+ #include <kern/boot_progress.h>
+ 
+ extern void cupid_reset_to_fastboot(const char *why);
++extern void cupid_reset_to_fastboot_silent(void);
+ 
+ extern vm_offset_t ml_io_map(vm_offset_t, vm_size_t);
+ /* vm/pmap.h does not expose this one in the BSD compilation unit. */
+@@ -233,148 +234,6 @@ usb_power_up(vm_offset_t gcc)
+ 	    usb_clk_on(usb_cbcr[0].off, v) && usb_clk_on(usb_cbcr[3].off, w)) ? 1 : 0;
+ }
+ 
+-/*
+- * 0061: best-effort RPMh active votes for the Femto HS PHY rails
+- * ldob5 (pm8350_l5, 880 mV), ldoc1 (pm8350c_l1, 1800 mV), ldob2 (pm8350_l2,
+- * 3072 mV).  TCS1 is used so touch's TCS0 is never disturbed.  Booting from
+- * fastboot already leaves these rails on, so a missing command DB or a
+- * busy/timeout TCS only logs and lets the worker continue.
+- */
+-#define USB_CMD_DB_PA    0x80860000u
+-#define USB_CMD_DB_SIZE  0x20000u
+-#define USB_RSC_PA       0x17a20000u
+-#define USB_RSC_SIZE     0x10000u
+-#define USB_TCS_BASE_OFF 0xd00u
+-#define USB_TCS_STRIDE   0x2a0u
+-#define USB_TCS_ID       1u
+-
+-struct usb_cmd_db_slave {
+-	uint16_t id, header_offset, data_offset, count, version, reserved[3];
+-};
+-struct usb_cmd_db_header {
+-	uint32_t version;
+-	uint8_t magic[4];
+-	struct usb_cmd_db_slave slave[8];
+-	uint32_t checksum, reserved;
+-	uint8_t data[];
+-};
+-struct usb_cmd_db_entry {
+-	char id[8];
+-	uint32_t priority[2];
+-	uint32_t address;
+-	uint16_t length, offset;
+-};
+-
+-static uint32_t
+-usb_rpmh_find(vm_offset_t db, const char *name)
+-{
+-	const struct usb_cmd_db_header *h = (const struct usb_cmd_db_header *)db;
+-	char id[8] = { 0 };
+-
+-	if (h->magic[0] != 0xdb || h->magic[1] != 0x30 ||
+-	    h->magic[2] != 0x03 || h->magic[3] != 0x0c)
+-		return 0;
+-	strlcpy(id, name, sizeof(id));
+-	for (unsigned s = 0; s < 8; s++) {
+-		const struct usb_cmd_db_slave *sl = &h->slave[s];
+-		const struct usb_cmd_db_entry *e;
+-		if (sl->id == 0 || sl->header_offset >= USB_CMD_DB_SIZE - 0x1000 ||
+-		    sl->count > 512 ||
+-		    144u + sl->header_offset + sl->count * sizeof(*e) > USB_CMD_DB_SIZE)
+-			continue;
+-		e = (const struct usb_cmd_db_entry *)(h->data + sl->header_offset);
+-		for (unsigned i = 0; i < sl->count; i++) {
+-			if (memcmp(e[i].id, id, sizeof(id)) == 0)
+-				return e[i].address;
+-		}
+-	}
+-	return 0;
+-}
+-
+-static int
+-usb_rpmh_vote(vm_offset_t rsc, uint32_t addr, uint32_t data)
+-{
+-	uint32_t rid = usb_rd(rsc, 0);
+-	uint32_t o_wait, o_ctrl, o_status, o_cmden, o_msgid, o_caddr, o_cdata;
+-	if (((rid >> 16) & 0xff) >= 3) {
+-		o_wait = 0x20; o_ctrl = 0x24; o_status = 0x28; o_cmden = 0x2c;
+-		o_msgid = 0x34; o_caddr = 0x38; o_cdata = 0x3c;
+-	} else {
+-		o_wait = 0x10; o_ctrl = 0x14; o_status = 0x18; o_cmden = 0x1c;
+-		o_msgid = 0x30; o_caddr = 0x34; o_cdata = 0x38;
+-	}
+-	vm_offset_t tb = rsc + USB_TCS_BASE_OFF;
+-	vm_offset_t tcs = tb + USB_TCS_STRIDE * USB_TCS_ID;
+-	uint32_t bit = 1u << USB_TCS_ID, c, irq;
+-	int i, ok = 0;
+-
+-	for (i = 0; i < 2000; i++) {
+-		if (usb_rd(tcs, o_status) != 0)
+-			break;
+-		ud_sleep_ms(1);
+-	}
+-	if (i == 2000)
+-		return 0;
+-	c = usb_rd(tcs, o_ctrl);
+-	usb_wr(tcs, o_ctrl, c & ~(1u << 24));
+-	c = usb_rd(tcs, o_ctrl);
+-	usb_wr(tcs, o_ctrl, c & ~(1u << 16));
+-	usb_wr(tb, 0x08, bit);
+-	irq = usb_rd(tb, 0x00);
+-	usb_wr(tcs, o_msgid, 0x10108);
+-	usb_wr(tcs, o_caddr, addr);
+-	usb_wr(tcs, o_cdata, data);
+-	usb_wr(tcs, o_wait, 1);
+-	usb_wr(tcs, o_cmden, 1);
+-	usb_wr(tb, 0x00, irq | bit);
+-	usb_wr(tcs, o_ctrl, 1u << 16);
+-	usb_wr(tcs, o_ctrl, (1u << 16) | (1u << 24));
+-	for (i = 0; i < 2000; i++) {
+-		if (usb_rd(tb, 0x04) & bit) { ok = 1; break; }
+-		ud_sleep_ms(1);
+-	}
+-	c = usb_rd(tcs, o_ctrl);
+-	usb_wr(tcs, o_ctrl, c & ~(1u << 24));
+-	c = usb_rd(tcs, o_ctrl);
+-	usb_wr(tcs, o_ctrl, c & ~(1u << 16));
+-	usb_wr(tcs, o_cmden, 0);
+-	usb_wr(tcs, o_wait, 0);
+-	usb_wr(tb, 0x08, bit);
+-	usb_wr(tb, 0x00, irq);
+-	return ok;
+-}
+-
+-static void
+-usb_rpmh_power_phy(void)
+-{
+-	static const struct { const char *name; uint32_t mv; } rails[] = {
+-		{ "ldob5", 880 }, { "ldoc1", 1800 }, { "ldob2", 3072 },
+-	};
+-	vm_offset_t db = ml_io_map(USB_CMD_DB_PA, USB_CMD_DB_SIZE);
+-	vm_offset_t rsc = ml_io_map(USB_RSC_PA, USB_RSC_SIZE);
+-	if (db == 0 || rsc == 0) {
+-		printf("CUPID USBLOG: RPMh map failed; keeping inherited rails\n");
+-		return;
+-	}
+-	const struct usb_cmd_db_header *h = (const struct usb_cmd_db_header *)db;
+-	printf("CUPID USBLOG: RPMh RSC id 0x%08x cmd-db magic %02x %02x %02x %02x\n",
+-	    usb_rd(rsc, 0), h->magic[0], h->magic[1], h->magic[2], h->magic[3]);
+-	for (unsigned i = 0; i < sizeof(rails) / sizeof(rails[0]); i++) {
+-		uint32_t base = usb_rpmh_find(db, rails[i].name);
+-		if (base == 0 || ((base >> 16) & 15) != 4) {
+-			printf("CUPID USBLOG: RPMh %s address 0x%08x unusable; skip\n",
+-			    rails[i].name, base);
+-			continue;
+-		}
+-		int ok = usb_rpmh_vote(rsc, base + 8, 7) &&
+-		    usb_rpmh_vote(rsc, base + 0, rails[i].mv) &&
+-		    usb_rpmh_vote(rsc, base + 4, 1);
+-		printf("CUPID USBLOG: RPMh %s 0x%08x %umV mode7 enable -> %s\n",
+-		    rails[i].name, base, rails[i].mv, ok ? "ok" : "FAIL");
+-		ud_sleep_ms(2);
+-	}
+-}
+-
+ /*
+  * 0060: cupid uses the SM8450 Femto HS PHY at 0x088e3000 (waipio-usb.dtsi
+  * compatible "qcom,usb-hsphy-snps-femto", DT range 0x114, no external I2C
+@@ -1429,6 +1288,31 @@ ud_hb(void *a __unused, wait_result_t w __unused)
+ 	}
+ }
+ 
++/*
++ * 0062: independent watchdog thread.  If the USB worker hangs inside any
++ * register access (including a locked printf), this thread still resets to
++ * fastboot without touching the console lock: 75 s if no host ever attached,
++ * 300 s absolute cap.  It is started before ud_worker.
++ */
++static void
++cupid_usb_watchdog(void *a __unused, wait_result_t w __unused)
++{
++	uint64_t start, now, d;
++	int c;
++
++	clock_get_uptime(&start);
++	for (;;) {
++		clock_interval_to_deadline(2000, NSEC_PER_MSEC, &d);
++		(void)assert_wait_deadline(&c, THREAD_UNINT, d);
++		thread_block(THREAD_CONTINUE_NULL);
++		clock_get_uptime(&now);
++		if (!ud.ever_connected && now - start > 75ULL * NSEC_PER_SEC)
++			cupid_reset_to_fastboot_silent();
++		if (now - start > 300ULL * NSEC_PER_SEC)
++			cupid_reset_to_fastboot_silent();
++	}
++}
++
+ static void
+ ud_worker(void *arg __unused, wait_result_t wr __unused)
+ {
+@@ -1463,7 +1347,7 @@ ud_worker(void *arg __unused, wait_result_t wr __unused)
+ 	}
+ 	cupid_usb_stage = 3;
+ 	boot_progress_stage("usb: GCC power ok");
+-	usb_rpmh_power_phy();
++	/* 0062: no RPMh/TCS/cmd-db writes here; 0061 lost USB and auto-reset at this point. */
+ 	if (!cupid_femto_phy_init(gcc)) {
+ 		printf("CUPID USBLOG: Femto PHY init failed; gadget not started\n");
+ 		ud_worker_exit();
+@@ -1643,6 +1527,11 @@ cupid_usblog_start(void)
+ 	if (cupid_usblog_mode <= 0 || ud.started) {
+ 		return;
+ 	}
++	if (kernel_thread_start(cupid_usb_watchdog, NULL, &thread) == KERN_SUCCESS) {
++		thread_deallocate(thread);
++	} else {
++		printf("CUPID USBLOG: watchdog thread start failed\n");
++	}
+ 	if (kernel_thread_start(ud_worker, NULL, &thread) == KERN_SUCCESS) {
+ 		thread_deallocate(thread);
+ 	}
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+index b957325..4931663 100644
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -1103,9 +1103,18 @@ register_additional_panic_data_buffer(const char *producer_name, void *buf, int
+  * according to the device's boot-args.
+  */
+ #undef panic
++/* cupid 0062: reset before any panic print/lock path so a panic inside a
++ * console-holding thread cannot strand the phone without USB or fastboot. */
++static inline void
++cupid_panic_early_reset(void)
++{
++	extern void cupid_panic_reset_to_fastboot(void);
++	cupid_panic_reset_to_fastboot();
++}
+ void
+ panic(const char *str, ...)
+ {
++	cupid_panic_early_reset();
+ 	va_list panic_str_args;
+ 
+ 	va_start(panic_str_args, str);
+@@ -1116,6 +1125,7 @@ panic(const char *str, ...)
+ void
+ panic_with_data(uuid_t uuid, void *addr, uint32_t len, uint64_t debugger_options_mask, const char *str, ...)
+ {
++	cupid_panic_early_reset();
+ 	va_list panic_str_args;
+ 
+ 	ext_paniclog_panic_with_data(uuid, addr, len);
+@@ -1140,6 +1150,7 @@ panic_with_data(uuid_t uuid, void *addr, uint32_t len, uint64_t debugger_options
+ void
+ panic_with_options(unsigned int reason, void *ctx, uint64_t debugger_options_mask, const char *str, ...)
+ {
++	cupid_panic_early_reset();
+ 	va_list panic_str_args;
+ 
+ #if CONFIG_EXCLAVES
+@@ -1162,6 +1173,7 @@ panic_with_options(unsigned int reason, void *ctx, uint64_t debugger_options_mas
+ void
+ panic_with_options_and_initiator(const char* initiator, unsigned int reason, void *ctx, uint64_t debugger_options_mask, const char *str, ...)
+ {
++	cupid_panic_early_reset();
+ 	va_list panic_str_args;
+ 
+ 	va_start(panic_str_args, str);

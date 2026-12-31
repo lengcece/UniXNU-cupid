@@ -159,3 +159,7 @@ cupid-early-console.patch
 # RPMh votes on TCS1 for ldob5/ldoc1/ldob2 PHY rails; stage-coded 5s/step
 # hold before auto-reset so failure stage is visible by return time or screen.
 0061-cupid-usb-clocks-rpmh-diag.patch
+# cupid 0062: remove 0061 RPMh/TCS/cmd-db writes (0061 rebooted at 21:32 and never
+# re-enumerated USB or fastboot); add lock-free USB watchdog thread (75 s no-host /
+# 300 s cap) and call panic reset at the very top of panic() before console locks.
+0062-cupid-usb-watchdog-norpmh.patch
