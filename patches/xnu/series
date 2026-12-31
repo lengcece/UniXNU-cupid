@@ -155,3 +155,7 @@ cupid-early-console.patch
 # auto-reset hook moved before SavePanicInfo() (which spins on uninitialized
 # panic_info) and PSCI reset gains reboot_kernel() fallback.
 0060-cupid-usb-smmu-bypass-femto-phy.patch
+# cupid 0061: accept HWCG cfg-noc/aggre CBCR (0x80000002 legal); best-effort
+# RPMh votes on TCS1 for ldob5/ldoc1/ldob2 PHY rails; stage-coded 5s/step
+# hold before auto-reset so failure stage is visible by return time or screen.
+0061-cupid-usb-clocks-rpmh-diag.patch
